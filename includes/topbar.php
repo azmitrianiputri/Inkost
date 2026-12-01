@@ -17,7 +17,7 @@
             </button>
 
             <h1 class="text-base font-semibold text-gray-800 sm:text-lg dark:text-white">
-                <?= isset($pageTitle) ? htmlspecialchars($pageTitle) : 'InKost Dashboard'; ?>
+                InKost
             </h1>
         </div>
 
