@@ -1,4 +1,78 @@
 <?php
+require_once __DIR__ . '/../config/database.php';
+require_admin();
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if (require_db_for_post()) {
+        try {
+            if (isset($_POST['simpan_tagihan'])) {
+                $idSewa            = (int) ($_POST['id_sewa'] ?? 0);
+                $nominalTagihan    = (float) ($_POST['nominal_tagihan'] ?? 0);
+                $jatuhTempo        = trim($_POST['jatuh_tempo'] ?? '');
+                $keteranganTagihan = trim($_POST['keterangan_tagihan'] ?? '');
+                $statusTagihan     = trim($_POST['status_tagihan'] ?? 'belum_lunas');
+                $totalBayar        = $statusTagihan === 'lunas' ? $nominalTagihan : 0;
+
+                if ($idSewa <= 0 || $nominalTagihan <= 0 || $jatuhTempo === '' || $keteranganTagihan === '') {
+                    set_flash('error', 'Lengkapi semua data tagihan dengan benar.');
+                } else {
+                    db()->beginTransaction();
+                    $stmt = db()->prepare(
+                        'INSERT INTO tagihan (id_sewa, nominal_tagihan, total_bayar, jatuh_tempo, keterangan_tagihan, status_tagihan)
+                         VALUES (?, ?, ?, ?, ?, ?)'
+                    );
+                    $stmt->execute([$idSewa, $nominalTagihan, $totalBayar, $jatuhTempo, $keteranganTagihan, $statusTagihan]);
+                    $newTagihanId = (int) db()->lastInsertId();
+
+                    buat_jurnal_otomatis(
+                        date('Y-m-d'),
+                        'Pengakuan tagihan: ' . $keteranganTagihan,
+                        [
+                            ['kode' => '113', 'debit' => $nominalTagihan, 'kredit' => 0],
+                            ['kode' => '411', 'debit' => 0, 'kredit' => $nominalTagihan],
+                        ],
+                        $newTagihanId
+                    );
+                    db()->commit();
+                    set_flash('success', 'Data tagihan dan jurnal akrual berhasil disimpan.');
+                }
+            } elseif (isset($_POST['hapus_tagihan'])) {
+                $idTagihan = (int) ($_POST['id_tagihan'] ?? 0);
+                if ($idTagihan > 0) {
+                    $stmt = db()->prepare('DELETE FROM tagihan WHERE id_tagihan = ?');
+                    $stmt->execute([$idTagihan]);
+                    set_flash('success', 'Data tagihan berhasil dihapus.');
+                }
+            }
+        } catch (PDOException $e) {
+            if (db()->inTransaction()) {
+                db()->rollBack();
+            }
+            set_flash('error', 'Terjadi kesalahan database: ' . $e->getMessage());
+        }
+    }
+    redirect_self();
+}
+
+$daftarSewaAktif = db_fetch_all(
+    "SELECT s.id_sewa, s.harga_sewa, p.nama AS nama_penyewa, k.no_kamar
+     FROM sewa s
+     LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
+     LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
+     WHERE s.status_sewa = 'aktif'
+     ORDER BY s.id_sewa DESC"
+);
+
+$daftarTagihan = db_fetch_all(
+    'SELECT t.id_tagihan, t.nominal_tagihan, t.total_bayar, t.jatuh_tempo, t.keterangan_tagihan, t.status_tagihan,
+            p.nama AS nama_penyewa, k.no_kamar
+     FROM tagihan t
+     LEFT JOIN sewa s ON s.id_sewa = t.id_sewa
+     LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
+     LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
+     ORDER BY t.id_tagihan DESC'
+);
+
 $pageTitle = "Data Tagihan";
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/sidebar.php';
@@ -26,9 +100,11 @@ include __DIR__ . '/../includes/topbar.php';
                             <select id="id_sewa" name="id_sewa" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" selected disabled>Pilih Kontrak Sewa</option>
-                                <option value="1" data-nominal="850000">Sewa #1 - Budi Santoso (Kamar A1)</option>
-                                <option value="2" data-nominal="1000000">Sewa #2 - Siti Aminah (Kamar A2)</option>
-                                <option value="3" data-nominal="1250000">Sewa #3 - Andi Pratama (Kamar B1)</option>
+                                <?php foreach ($daftarSewaAktif as $sa): ?>
+                                    <option value="<?= (int) $sa['id_sewa'] ?>" data-nominal="<?= (int) $sa['harga_sewa'] ?>">
+                                        Sewa #<?= (int) $sa['id_sewa'] ?> - <?= e($sa['nama_penyewa'] ?? '-') ?> (<?= e($sa['no_kamar'] ?? '-') ?>)
+                                    </option>
+                                <?php endforeach; ?>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -74,9 +150,9 @@ include __DIR__ . '/../includes/topbar.php';
                             <select id="status_tagihan" name="status_tagihan" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" selected disabled>Pilih Status Tagihan</option>
-                                <option value="Belum Lunas">Belum Lunas</option>
-                                <option value="Cicil">Cicil</option>
-                                <option value="Lunas">Lunas</option>
+                                <option value="belum_lunas">Belum Lunas</option>
+                                <option value="cicil">Cicil</option>
+                                <option value="lunas">Lunas</option>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -139,110 +215,64 @@ include __DIR__ . '/../includes/topbar.php';
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-white/5">
-                            <!-- Baris 1 -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="font-medium text-gray-800 dark:text-white/90">Budi Santoso</div>
-                                    <div class="text-xs text-gray-500 dark:text-gray-400">Kamar A1</div>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm text-gray-500 sm:px-6 dark:text-gray-400">
-                                    Tagihan Sewa Bulan Desember 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 850.000
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    05 Des 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <span class="inline-flex items-center rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-600 dark:bg-amber-500/15 dark:text-orange-400">
-                                        Belum Lunas
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-
-                            <!-- Baris 2 -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    2
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="font-medium text-gray-800 dark:text-white/90">Siti Aminah</div>
-                                    <div class="text-xs text-gray-500 dark:text-gray-400">Kamar A2</div>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm text-gray-500 sm:px-6 dark:text-gray-400">
-                                    Tagihan Sewa Bulan November 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 1.000.000
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    20 Nov 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <span class="inline-flex items-center rounded-lg bg-green-50 px-2 py-0.5 text-xs font-medium text-green-600 dark:bg-green-500/15 dark:text-green-400">
-                                        Lunas
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-
-                            <!-- Baris 3 -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    3
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="font-medium text-gray-800 dark:text-white/90">Andi Pratama</div>
-                                    <div class="text-xs text-gray-500 dark:text-gray-400">Kamar B1</div>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm text-gray-500 sm:px-6 dark:text-gray-400">
-                                    Tagihan Sewa Bulan Oktober 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 1.250.000
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    05 Okt 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <span class="inline-flex items-center rounded-lg bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 dark:bg-red-500/15 dark:text-red-400">
-                                        Jatuh Tempo
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
+                            <?php if (!empty($daftarTagihan)): ?>
+                                <?php foreach ($daftarTagihan as $i => $t): ?>
+                                    <?php
+                                    $isOverdue = ($t['status_tagihan'] !== 'lunas' && strtotime($t['jatuh_tempo']) < strtotime(date('Y-m-d')));
+                                    if ($t['status_tagihan'] === 'lunas') {
+                                        $statusLabel = 'Lunas';
+                                        $statusCls   = 'bg-green-50 text-green-600 dark:bg-green-500/15 dark:text-green-400';
+                                    } elseif ($isOverdue) {
+                                        $statusLabel = 'Jatuh Tempo';
+                                        $statusCls   = 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400';
+                                    } elseif ($t['status_tagihan'] === 'cicil') {
+                                        $statusLabel = 'Cicil';
+                                        $statusCls   = 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400';
+                                    } else {
+                                        $statusLabel = 'Belum Lunas';
+                                        $statusCls   = 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-orange-400';
+                                    }
+                                    ?>
+                                    <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= $i + 1 ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <div class="font-medium text-gray-800 dark:text-white/90"><?= e($t['nama_penyewa'] ?? '-') ?></div>
+                                            <div class="text-xs text-gray-500 dark:text-gray-400"><?= e($t['no_kamar'] ?? '-') ?></div>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= e($t['keterangan_tagihan']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
+                                            <?= format_rupiah($t['nominal_tagihan']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= format_tanggal_id($t['jatuh_tempo']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <span class="inline-flex items-center rounded-lg px-2 py-0.5 text-xs font-medium <?= $statusCls ?>">
+                                                <?= e($statusLabel) ?>
+                                            </span>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <form action="" method="POST" onsubmit="return confirm('Hapus tagihan ini?');" class="inline">
+                                                <input type="hidden" name="id_tagihan" value="<?= (int) $t['id_tagihan'] ?>">
+                                                <button type="submit" name="hapus_tagihan"
+                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                    Hapus
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr>
+                                    <td colspan="7" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                                        Belum ada data tagihan di database.
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
                         </tbody>
                     </table>
                 </div>
@@ -251,7 +281,7 @@ include __DIR__ . '/../includes/topbar.php';
     </div>
 </main>
 
-<!-- <script>
+<script>
     // Otomatis isi nominal tagihan dari data harga_sewa kontrak yang dipilih (tetap bisa diedit manual)
     const selectSewa = document.getElementById('id_sewa');
     const inputNominal = document.getElementById('nominal_tagihan');
@@ -263,6 +293,6 @@ include __DIR__ . '/../includes/topbar.php';
             inputNominal.value = nominal;
         }
     });
-</script> -->
+</script>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>

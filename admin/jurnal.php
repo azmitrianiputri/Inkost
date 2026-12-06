@@ -1,4 +1,69 @@
 <?php
+require_once __DIR__ . '/../config/database.php';
+require_admin();
+
+$tglMulai   = trim($_GET['tgl_mulai'] ?? '');
+$tglSelesai = trim($_GET['tgl_selesai'] ?? '');
+
+$where  = [];
+$params = [];
+if ($tglMulai !== '') {
+    $where[]  = 'j.tanggal_jurnal >= ?';
+    $params[] = $tglMulai;
+}
+if ($tglSelesai !== '') {
+    $where[]  = 'j.tanggal_jurnal <= ?';
+    $params[] = $tglSelesai;
+}
+$whereSql = !empty($where) ? 'WHERE ' . implode(' AND ', $where) : '';
+
+$rowsJurnal = db_fetch_all(
+    "SELECT j.id_jurnal, j.no_jurnal, j.tanggal_jurnal, j.keterangan, j.status_jurnal,
+            j.id_tagihan, j.id_pembayaran, j.id_pengeluaran,
+            a.kode_akun, a.nama_akun, dj.debit, dj.kredit
+     FROM jurnal j
+     INNER JOIN detail_jurnal dj ON dj.id_jurnal = j.id_jurnal
+     INNER JOIN akun a ON a.id_akun = dj.id_akun
+     {$whereSql}
+     ORDER BY j.tanggal_jurnal DESC, j.id_jurnal DESC, dj.id_detail_jurnal ASC",
+    $params
+);
+
+$jurnalGrouped = [];
+$totalDebit    = 0.0;
+$totalKredit   = 0.0;
+foreach ($rowsJurnal as $r) {
+    $jid = (int) $r['id_jurnal'];
+    if (!isset($jurnalGrouped[$jid])) {
+        $refLabel = 'Manual';
+        if (!empty($r['id_pembayaran'])) {
+            $refLabel = 'Bayar #' . (int) $r['id_pembayaran'];
+        } elseif (!empty($r['id_tagihan'])) {
+            $refLabel = 'Tagihan #' . (int) $r['id_tagihan'];
+        } elseif (!empty($r['id_pengeluaran'])) {
+            $refLabel = 'Keluar #' . (int) $r['id_pengeluaran'];
+        }
+        $jurnalGrouped[$jid] = [
+            'no_jurnal'      => $r['no_jurnal'],
+            'tanggal_jurnal' => $r['tanggal_jurnal'],
+            'keterangan'     => $r['keterangan'],
+            'ref_label'      => $refLabel,
+            'details'        => [],
+        ];
+    }
+    $debit  = (float) $r['debit'];
+    $kredit = (float) $r['kredit'];
+    $totalDebit  += $debit;
+    $totalKredit += $kredit;
+    $jurnalGrouped[$jid]['details'][] = [
+        'kode_akun' => $r['kode_akun'],
+        'nama_akun' => $r['nama_akun'],
+        'debit'     => $debit,
+        'kredit'    => $kredit,
+    ];
+}
+$selisih = abs($totalDebit - $totalKredit);
+
 $pageTitle = "Data Jurnal Umum";
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/sidebar.php';
@@ -13,7 +78,7 @@ include __DIR__ . '/../includes/topbar.php';
         <div class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/3">
             <p class="text-sm font-medium text-gray-500 dark:text-blue-400">Total Debit</p>
             <div class="mt-2 flex items-baseline justify-between">
-                <h4 class="text-2xl font-bold text-gray-800 dark:text-white/90">Rp 3.350.000</h4>
+                <h4 class="text-2xl font-bold text-gray-800 dark:text-white/90"><?= format_rupiah($totalDebit) ?></h4>
                 <span class="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
                     Debit
                 </span>
@@ -24,7 +89,7 @@ include __DIR__ . '/../includes/topbar.php';
         <div class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/3">
             <p class="text-sm font-medium text-gray-500 dark:text-blue-400">Total Kredit</p>
             <div class="mt-2 flex items-baseline justify-between">
-                <h4 class="text-2xl font-bold text-gray-800 dark:text-white/90">Rp 3.350.000</h4>
+                <h4 class="text-2xl font-bold text-gray-800 dark:text-white/90"><?= format_rupiah($totalKredit) ?></h4>
                 <span class="rounded-lg bg-purple-50 px-2.5 py-0.5 text-xs font-medium text-purple-600 dark:bg-purple-500/15 dark:text-purple-400">
                     Kredit
                 </span>
@@ -35,9 +100,11 @@ include __DIR__ . '/../includes/topbar.php';
         <div class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/3">
             <p class="text-sm font-medium text-gray-500 dark:text-blue-400">Status Neraca Jurnal</p>
             <div class="mt-2 flex items-baseline justify-between">
-                <h4 class="text-2xl font-bold text-green-600 dark:text-green-400">Seimbang</h4>
-                <span class="rounded-lg bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-600 dark:bg-green-500/15 dark:text-green-400">
-                    Balance (Rp 0)
+                <h4 class="text-2xl font-bold <?= $selisih < 0.01 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400' ?>">
+                    <?= $selisih < 0.01 ? 'Seimbang' : 'Selisih' ?>
+                </h4>
+                <span class="rounded-lg <?= $selisih < 0.01 ? 'bg-green-50 text-green-600 dark:bg-green-500/15 dark:text-green-400' : 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400' ?> px-2.5 py-0.5 text-xs font-medium">
+                    Balance (<?= format_rupiah($selisih) ?>)
                 </span>
             </div>
         </div>
@@ -54,13 +121,17 @@ include __DIR__ . '/../includes/topbar.php';
 
             <!-- Filter Tanggal & Search -->
             <div class="flex flex-wrap items-center gap-2.5">
-                <div class="flex items-center gap-2">
-                    <input type="date" id="tglMulai" title="Tanggal Mulai"
+                <form action="" method="GET" class="flex flex-wrap items-center gap-2">
+                    <input type="date" name="tgl_mulai" value="<?= e($tglMulai) ?>" title="Tanggal Mulai"
                         class="h-10 rounded-[10px] border border-gray-300 bg-white px-3 text-sm text-gray-700 outline-hidden transition focus:border-brand-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300" />
                     <span class="text-xs text-gray-400">s/d</span>
-                    <input type="date" id="tglSelesai" title="Tanggal Selesai"
+                    <input type="date" name="tgl_selesai" value="<?= e($tglSelesai) ?>" title="Tanggal Selesai"
                         class="h-10 rounded-[10px] border border-gray-300 bg-white px-3 text-sm text-gray-700 outline-hidden transition focus:border-brand-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300" />
-                </div>
+                    <button type="submit"
+                        class="h-10 rounded-[10px] bg-blue-600 px-3.5 text-xs font-medium text-white transition hover:bg-blue-700">
+                        Filter
+                    </button>
+                </form>
 
                 <input type="text" id="searchJurnal" placeholder="Cari akun / keterangan..."
                     class="h-10 w-full rounded-[10px] border border-gray-300 bg-white px-3.5 text-sm text-gray-800 outline-hidden transition placeholder:text-gray-400 focus:border-brand-300 sm:w-56 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500" />
@@ -94,131 +165,50 @@ include __DIR__ . '/../includes/topbar.php';
                             </tr>
                         </thead>
                         <tbody id="tabelJurnalBody" class="divide-y divide-gray-100 dark:divide-white/5">
-                            <!-- TRANSAKSI 1: PENERBITAN TAGIHAN SEWA       -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td rowspan="2" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    01 Des 2026
-                                </td>
-                                <td rowspan="2" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap sm:px-6">
-                                    <span class="rounded-md bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-700 dark:bg-white/10 dark:text-blue-300">
-                                        JRN-001
-                                    </span>
-                                    <div class="mt-1 text-xs text-gray-400">Tagihan #1</div>
-                                </td>
-                                <td class="px-5 py-3.5 text-start font-mono text-xs whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1-102
-                                </td>
-                                <td class="px-5 py-3.5 text-start text-sm font-medium text-gray-800 sm:px-6 dark:text-white/90">
-                                    Piutang Sewa Kamar
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 850.000
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap text-gray-400 sm:px-6">
-                                    -
-                                </td>
-                            </tr>
-                            <tr class="border-b-2 border-gray-200/80 transition hover:bg-gray-50/50 dark:border-gray-800 dark:hover:bg-white/2">
-                                <td class="px-5 py-3.5 text-start font-mono text-xs whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    4-101
-                                </td>
-                                <td class="py-3.5 pr-5 pl-10 text-start text-sm text-gray-600 sm:pr-6 sm:pl-12 dark:text-gray-300">
-                                    Pendapatan Sewa Kos
-                                    <p class="mt-0.5 text-xs italic text-gray-400 dark:text-gray-500">
-                                        Tagihan sewa Kamar A1 (Budi Santoso) - Des 2026
-                                    </p>
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap text-gray-400 sm:px-6">
-                                    -
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 850.000
-                                </td>
-                            </tr>
-
-                            <!-- TRANSAKSI 2: VERIFIKASI PEMBAYARAN PENYEWA -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td rowspan="2" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    01 Des 2026
-                                </td>
-                                <td rowspan="2" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap sm:px-6">
-                                    <span class="rounded-md bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-700 dark:bg-white/10 dark:text-blue-300">
-                                        JRN-002
-                                    </span>
-                                    <div class="mt-1 text-xs text-gray-400">Bayar #2</div>
-                                </td>
-                                <td class="px-5 py-3.5 text-start font-mono text-xs whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1-101
-                                </td>
-                                <td class="px-5 py-3.5 text-start text-sm font-medium text-gray-800 sm:px-6 dark:text-white/90">
-                                    Kas / Bank
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 1.850.000
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap text-gray-400 sm:px-6">
-                                    -
-                                </td>
-                            </tr>
-                            <tr class="border-b-2 border-gray-200/80 transition hover:bg-gray-50/50 dark:border-gray-800 dark:hover:bg-white/2">
-                                <td class="px-5 py-3.5 text-start font-mono text-xs whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1-102
-                                </td>
-                                <td class="py-3.5 pr-5 pl-10 text-start text-sm text-gray-600 sm:pr-6 sm:pl-12 dark:text-gray-300">
-                                    Piutang Sewa Kamar
-                                    <p class="mt-0.5 text-xs italic text-gray-400 dark:text-gray-500">
-                                        Pelunasan sewa kamar (Budi Santoso & Siti Aminah)
-                                    </p>
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap text-gray-400 sm:px-6">
-                                    -
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 1.850.000
-                                </td>
-                            </tr>
-
-                            <!-- TRANSAKSI 3: PENGELUARAN OPERASIONAL KOS   -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td rowspan="2" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    01 Des 2026
-                                </td>
-                                <td rowspan="2" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap sm:px-6">
-                                    <span class="rounded-md bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-700 dark:bg-white/10 dark:text-blue-300">
-                                        JRN-003
-                                    </span>
-                                    <div class="mt-1 text-xs text-gray-400">Keluar #1</div>
-                                </td>
-                                <td class="px-5 py-3.5 text-start font-mono text-xs whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    5-101
-                                </td>
-                                <td class="px-5 py-3.5 text-start text-sm font-medium text-gray-800 sm:px-6 dark:text-white/90">
-                                    Beban Listrik & Air
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 650.000
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap text-gray-400 sm:px-6">
-                                    -
-                                </td>
-                            </tr>
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-3.5 text-start font-mono text-xs whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1-101
-                                </td>
-                                <td class="py-3.5 pr-5 pl-10 text-start text-sm text-gray-600 sm:pr-6 sm:pl-12 dark:text-gray-300">
-                                    Kas / Bank
-                                    <p class="mt-0.5 text-xs italic text-gray-400 dark:text-gray-500">
-                                        Pembayaran Token Listrik Utama & PDAM Desember
-                                    </p>
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap text-gray-400 sm:px-6">
-                                    -
-                                </td>
-                                <td class="px-5 py-3.5 text-end text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Rp 650.000
-                                </td>
-                            </tr>
+                            <?php if (!empty($jurnalGrouped)): ?>
+                                <?php foreach ($jurnalGrouped as $jg): ?>
+                                    <?php $rowSpan = count($jg['details']); ?>
+                                    <?php foreach ($jg['details'] as $idx => $det): ?>
+                                        <?php $isLast = ($idx === $rowSpan - 1); ?>
+                                        <tr class="<?= $isLast ? 'border-b-2 border-gray-200/80 dark:border-gray-800 ' : '' ?>transition hover:bg-gray-50/50 dark:hover:bg-white/2">
+                                            <?php if ($idx === 0): ?>
+                                                <td rowspan="<?= $rowSpan ?>" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                                    <?= format_tanggal_id($jg['tanggal_jurnal']) ?>
+                                                </td>
+                                                <td rowspan="<?= $rowSpan ?>" class="px-5 py-4 align-top text-start text-sm whitespace-nowrap sm:px-6">
+                                                    <span class="rounded-md bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-700 dark:bg-white/10 dark:text-blue-300">
+                                                        <?= e($jg['no_jurnal']) ?>
+                                                    </span>
+                                                    <div class="mt-1 text-xs text-gray-400"><?= e($jg['ref_label']) ?></div>
+                                                </td>
+                                            <?php endif; ?>
+                                            <td class="px-5 py-3.5 text-start font-mono text-xs whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                                <?= e($det['kode_akun']) ?>
+                                            </td>
+                                            <td class="<?= $det['kredit'] > 0 && $det['debit'] <= 0 ? 'py-3.5 pr-5 pl-10 sm:pr-6 sm:pl-12 text-gray-600 dark:text-gray-300' : 'px-5 py-3.5 sm:px-6 font-medium text-gray-800 dark:text-white/90' ?> text-start text-sm">
+                                                <?= e($det['nama_akun']) ?>
+                                                <?php if ($isLast && !empty($jg['keterangan'])): ?>
+                                                    <p class="mt-0.5 text-xs italic text-gray-400 dark:text-gray-500">
+                                                        <?= e($jg['keterangan']) ?>
+                                                    </p>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap sm:px-6 <?= $det['debit'] > 0 ? 'font-medium text-gray-800 dark:text-white/90' : 'text-gray-400' ?>">
+                                                <?= $det['debit'] > 0 ? format_rupiah($det['debit']) : '-' ?>
+                                            </td>
+                                            <td class="px-5 py-3.5 text-end text-sm whitespace-nowrap sm:px-6 <?= $det['kredit'] > 0 ? 'font-medium text-gray-800 dark:text-white/90' : 'text-gray-400' ?>">
+                                                <?= $det['kredit'] > 0 ? format_rupiah($det['kredit']) : '-' ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr>
+                                    <td colspan="6" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                                        Belum ada data jurnal untuk periode ini.
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
                         </tbody>
 
                         <!-- Footer Total Debit & Kredit -->
@@ -228,10 +218,10 @@ include __DIR__ . '/../includes/topbar.php';
                                     TOTAL JURNAL UMUM
                                 </td>
                                 <td class="px-5 py-4 text-end text-sm font-bold whitespace-nowrap text-blue-600 sm:px-6 dark:text-blue-400">
-                                    Rp 3.350.000
+                                    <?= format_rupiah($totalDebit) ?>
                                 </td>
                                 <td class="px-5 py-4 text-end text-sm font-bold whitespace-nowrap text-blue-600 sm:px-6 dark:text-blue-400">
-                                    Rp 3.350.000
+                                    <?= format_rupiah($totalKredit) ?>
                                 </td>
                             </tr>
                         </tfoot>

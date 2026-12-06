@@ -1,4 +1,66 @@
 <?php
+require_once __DIR__ . '/../config/database.php';
+require_admin();
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if (require_db_for_post()) {
+        try {
+            if (isset($_POST['simpan_fasilitas'])) {
+                $namaFasilitas = trim($_POST['nama_fasilitas'] ?? '');
+                $kategori      = trim($_POST['kategori'] ?? '');
+
+                if ($namaFasilitas === '' || $kategori === '') {
+                    set_flash('error', 'Nama fasilitas dan kategori wajib diisi.');
+                } else {
+                    $stmt = db()->prepare('INSERT INTO fasilitas (nama_fasilitas, kategori) VALUES (?, ?)');
+                    $stmt->execute([$namaFasilitas, $kategori]);
+                    set_flash('success', 'Master fasilitas berhasil disimpan.');
+                }
+            } elseif (isset($_POST['hapus_fasilitas'])) {
+                $idFasilitas = (int) ($_POST['id_fasilitas'] ?? 0);
+                if ($idFasilitas > 0) {
+                    $stmt = db()->prepare('DELETE FROM fasilitas WHERE id_fasilitas = ?');
+                    $stmt->execute([$idFasilitas]);
+                    set_flash('success', 'Master fasilitas berhasil dihapus.');
+                }
+            } elseif (isset($_POST['simpan_fasilitas_lantai'])) {
+                $idLantai    = (int) ($_POST['id_lantai'] ?? 0);
+                $idFasilitas = (int) ($_POST['id_fasilitas'] ?? 0);
+                $jumlah      = max(1, (int) ($_POST['jumlah'] ?? 1));
+
+                if ($idLantai <= 0 || $idFasilitas <= 0) {
+                    set_flash('error', 'Pilih lantai dan fasilitas terlebih dahulu.');
+                } else {
+                    $stmt = db()->prepare('INSERT INTO detail_fasilitas_lantai (id_lantai, id_fasilitas, jumlah_fasilitas) VALUES (?, ?, ?)');
+                    $stmt->execute([$idLantai, $idFasilitas, $jumlah]);
+                    set_flash('success', 'Fasilitas lantai berhasil ditambahkan.');
+                }
+            } elseif (isset($_POST['hapus_fasilitas_lantai'])) {
+                $idFasilitasLantai = (int) ($_POST['id_fasilitas_lantai'] ?? 0);
+                if ($idFasilitasLantai > 0) {
+                    $stmt = db()->prepare('DELETE FROM detail_fasilitas_lantai WHERE id_fasilitas_lantai = ?');
+                    $stmt->execute([$idFasilitasLantai]);
+                    set_flash('success', 'Fasilitas lantai berhasil dihapus.');
+                }
+            }
+        } catch (PDOException $e) {
+            set_flash('error', 'Terjadi kesalahan database: ' . $e->getMessage());
+        }
+    }
+    redirect_self();
+}
+
+$daftarFasilitas       = db_fetch_all('SELECT id_fasilitas, nama_fasilitas, kategori FROM fasilitas ORDER BY id_fasilitas DESC');
+$daftarLantai          = db_fetch_all('SELECT id_lantai, no_lantai FROM lantai ORDER BY id_lantai ASC');
+$fasilitasLantaiMaster = db_fetch_all("SELECT id_fasilitas, nama_fasilitas FROM fasilitas WHERE kategori = 'umum/lantai' ORDER BY nama_fasilitas ASC");
+$daftarFasilitasLantai = db_fetch_all(
+    'SELECT dfl.id_fasilitas_lantai, dfl.id_lantai, dfl.id_fasilitas, dfl.jumlah_fasilitas, l.no_lantai, f.nama_fasilitas
+     FROM detail_fasilitas_lantai dfl
+     INNER JOIN lantai l ON l.id_lantai = dfl.id_lantai
+     INNER JOIN fasilitas f ON f.id_fasilitas = dfl.id_fasilitas
+     ORDER BY l.no_lantai ASC, f.nama_fasilitas ASC'
+);
+
 $pageTitle = "Data Fasilitas";
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/sidebar.php';
@@ -34,8 +96,8 @@ include __DIR__ . '/../includes/topbar.php';
                             <select id="kategori" name="kategori" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" selected disabled>Pilih Kategori</option>
-                                <option value="Kamar">Fasilitas Kamar</option>
-                                <option value="Lantai">Fasilitas Umum/Lantai</option>
+                                <option value="kamar">Fasilitas Kamar</option>
+                                <option value="umum/lantai">Fasilitas Umum/Lantai</option>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -87,68 +149,40 @@ include __DIR__ . '/../includes/topbar.php';
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 dark:divide-white/5">
-                                <!-- Baris 1 -->
-                                <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">1</td>
-                                    <td class="px-5 py-3.5 text-start text-sm font-medium whitespace-nowrap text-gray-800 dark:text-white/90">Kasur & Bantal</td>
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                        <span class="inline-flex items-center rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
-                                            Fasilitas Kamar
-                                        </span>
-                                    </td>
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                        <div class="flex items-center gap-2">
-                                            <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                                Edit
-                                            </button>
-                                            <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                Hapus
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-
-                                <!-- Baris 2 -->
-                                <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">2</td>
-                                    <td class="px-5 py-3.5 text-start text-sm font-medium whitespace-nowrap text-gray-800 dark:text-white/90">AC</td>
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                        <span class="inline-flex items-center rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
-                                            Fasilitas Kamar
-                                        </span>
-                                    </td>
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                        <div class="flex items-center gap-2">
-                                            <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                                Edit
-                                            </button>
-                                            <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                Hapus
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-
-                                <!-- Baris 3 -->
-                                <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">3</td>
-                                    <td class="px-5 py-3.5 text-start text-sm font-medium whitespace-nowrap text-gray-800 dark:text-white/90">Dapur Bersama</td>
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                        <span class="inline-flex items-center rounded-lg bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-600 dark:bg-purple-500/15 dark:text-purple-400">
-                                            Fasilitas Lantai
-                                        </span>
-                                    </td>
-                                    <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                        <div class="flex items-center gap-2">
-                                            <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                                Edit
-                                            </button>
-                                            <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                Hapus
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
+                                <?php if (!empty($daftarFasilitas)): ?>
+                                    <?php foreach ($daftarFasilitas as $i => $f): ?>
+                                        <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
+                                            <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400"><?= $i + 1 ?></td>
+                                            <td class="px-5 py-3.5 text-start text-sm font-medium whitespace-nowrap text-gray-800 dark:text-white/90"><?= e($f['nama_fasilitas']) ?></td>
+                                            <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
+                                                <?php if ($f['kategori'] === 'kamar'): ?>
+                                                    <span class="inline-flex items-center rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
+                                                        Fasilitas Kamar
+                                                    </span>
+                                                <?php else: ?>
+                                                    <span class="inline-flex items-center rounded-lg bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-600 dark:bg-purple-500/15 dark:text-purple-400">
+                                                        Fasilitas Umum/Lantai
+                                                    </span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
+                                                <form action="" method="POST" onsubmit="return confirm('Hapus fasilitas ini?');" class="inline">
+                                                    <input type="hidden" name="id_fasilitas" value="<?= (int) $f['id_fasilitas'] ?>">
+                                                    <button type="submit" name="hapus_fasilitas"
+                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                        Hapus
+                                                    </button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr>
+                                        <td colspan="4" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                                            Belum ada data master fasilitas di database.
+                                        </td>
+                                    </tr>
+                                <?php endif; ?>
                             </tbody>
                         </table>
                     </div>
@@ -177,8 +211,9 @@ include __DIR__ . '/../includes/topbar.php';
                             <select id="id_lantai" name="id_lantai" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" selected disabled>Pilih Lantai</option>
-                                <option value="1">Lantai 1</option>
-                                <option value="2">Lantai 2</option>
+                                <?php foreach ($daftarLantai as $l): ?>
+                                    <option value="<?= (int) $l['id_lantai'] ?>"><?= e($l['no_lantai']) ?></option>
+                                <?php endforeach; ?>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -197,10 +232,9 @@ include __DIR__ . '/../includes/topbar.php';
                             <select id="id_fasilitas" name="id_fasilitas" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" selected disabled>Pilih Fasilitas</option>
-                                <option value="3">Dapur Bersama</option>
-                                <option value="4">Kamar Mandi Luar</option>
-                                <option value="5">Mesin Cuci</option>
-                                <option value="6">WiFi Router</option>
+                                <?php foreach ($fasilitasLantaiMaster as $fl): ?>
+                                    <option value="<?= (int) $fl['id_fasilitas'] ?>"><?= e($fl['nama_fasilitas']) ?></option>
+                                <?php endforeach; ?>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -266,57 +300,39 @@ include __DIR__ . '/../includes/topbar.php';
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-white/5">
-                            <!-- Baris 1 -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Lantai 1
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    Dapur Bersama
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1 Unit
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-
-                            <!-- Baris 2 -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    2
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Lantai 2
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    Mesin Cuci
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    2 Unit
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
+                            <?php if (!empty($daftarFasilitasLantai)): ?>
+                                <?php foreach ($daftarFasilitasLantai as $i => $dfl): ?>
+                                    <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= $i + 1 ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
+                                            <?= e($dfl['no_lantai']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= e($dfl['nama_fasilitas']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= (int) $dfl['jumlah_fasilitas'] ?> Unit
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <form action="" method="POST" onsubmit="return confirm('Hapus fasilitas lantai ini?');" class="inline">
+                                                <input type="hidden" name="id_fasilitas_lantai" value="<?= (int) $dfl['id_fasilitas_lantai'] ?>">
+                                                <button type="submit" name="hapus_fasilitas_lantai"
+                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                    Hapus
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr>
+                                    <td colspan="5" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                                        Belum ada data fasilitas lantai di database.
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
                         </tbody>
                     </table>
                 </div>

@@ -1,4 +1,91 @@
 <?php
+require_once __DIR__ . '/../config/database.php';
+require_admin();
+
+$currentAdminId = (int) ($_SESSION['id_admin'] ?? 1);
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if (require_db_for_post()) {
+        try {
+            if (isset($_POST['simpan_pengeluaran'])) {
+                $tanggal   = trim($_POST['tanggal_pengeluaran'] ?? '');
+                $kategori  = trim($_POST['kategori'] ?? '');
+                $nominal   = (float) ($_POST['nominal'] ?? 0);
+                $deskripsi = trim($_POST['keterangan'] ?? '');
+                $buktiPath = null;
+
+                if (!empty($_FILES['bukti_pengeluaran']['name']) && $_FILES['bukti_pengeluaran']['error'] === UPLOAD_ERR_OK) {
+                    $ext = strtolower(pathinfo($_FILES['bukti_pengeluaran']['name'], PATHINFO_EXTENSION));
+                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true)) {
+                        set_flash('error', 'Format file bukti harus JPG, PNG, atau PDF.');
+                        redirect_self();
+                    }
+                    $uploadDir = __DIR__ . '/../uploads/pengeluaran';
+                    if (!is_dir($uploadDir)) {
+                        mkdir($uploadDir, 0755, true);
+                    }
+                    $fileName = 'nota_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                    if (move_uploaded_file($_FILES['bukti_pengeluaran']['tmp_name'], $uploadDir . '/' . $fileName)) {
+                        $buktiPath = 'uploads/pengeluaran/' . $fileName;
+                    }
+                }
+
+                if ($tanggal === '' || $kategori === '' || $nominal <= 0 || $deskripsi === '') {
+                    set_flash('error', 'Lengkapi semua data pengeluaran dengan benar.');
+                } else {
+                    db()->beginTransaction();
+                    $stmt = db()->prepare(
+                        'INSERT INTO pengeluaran (id_admin, tanggal_pengeluaran, kategori, deskripsi, nominal, bukti_pengeluaran)
+                         VALUES (?, ?, ?, ?, ?, ?)'
+                    );
+                    $stmt->execute([$currentAdminId, $tanggal, $kategori, $deskripsi, $nominal, $buktiPath]);
+                    $newPengeluaranId = (int) db()->lastInsertId();
+
+                    $kodeBeban = '513';
+                    if (stripos($kategori, 'Listrik') !== false || stripos($kategori, 'Utilitas') !== false) {
+                        $kodeBeban = '511';
+                    } elseif (stripos($kategori, 'Internet') !== false || stripos($kategori, 'WiFi') !== false) {
+                        $kodeBeban = '512';
+                    }
+
+                    buat_jurnal_otomatis(
+                        $tanggal,
+                        $kategori . ': ' . $deskripsi,
+                        [
+                            ['kode' => $kodeBeban, 'debit' => $nominal, 'kredit' => 0],
+                            ['kode' => '111', 'debit' => 0, 'kredit' => $nominal],
+                        ],
+                        null,
+                        null,
+                        $newPengeluaranId
+                    );
+                    db()->commit();
+                    set_flash('success', 'Data pengeluaran dan jurnal beban berhasil disimpan.');
+                }
+            } elseif (isset($_POST['hapus_pengeluaran'])) {
+                $idPengeluaran = (int) ($_POST['id_pengeluaran'] ?? 0);
+                if ($idPengeluaran > 0) {
+                    $stmt = db()->prepare('DELETE FROM pengeluaran WHERE id_pengeluaran = ?');
+                    $stmt->execute([$idPengeluaran]);
+                    set_flash('success', 'Data pengeluaran berhasil dihapus.');
+                }
+            }
+        } catch (PDOException $e) {
+            if (db()->inTransaction()) {
+                db()->rollBack();
+            }
+            set_flash('error', 'Terjadi kesalahan database: ' . $e->getMessage());
+        }
+    }
+    redirect_self();
+}
+
+$daftarPengeluaran = db_fetch_all(
+    'SELECT id_pengeluaran, tanggal_pengeluaran, kategori, nominal, deskripsi, bukti_pengeluaran
+     FROM pengeluaran
+     ORDER BY tanggal_pengeluaran DESC, id_pengeluaran DESC'
+);
+
 $pageTitle = "Data Pengeluaran";
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/sidebar.php';
@@ -130,77 +217,54 @@ include __DIR__ . '/../includes/topbar.php';
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-white/5">
-                            <!-- Baris 1 -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    01 Des 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <span class="inline-flex items-center rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
-                                        Listrik & Air
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm text-gray-800 sm:px-6 dark:text-white/90">
-                                    Pembayaran Token Listrik Utama & PDAM Desember
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-red-600 sm:px-6 dark:text-red-400">
-                                    Rp 650.000
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <button type="button" class="rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200 dark:bg-white/10 dark:text-blue-300 dark:hover:bg-white/15">
-                                        Lihat Nota
-                                    </button>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-
-                            <!-- Baris 2 -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    2
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    28 Nov 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <span class="inline-flex items-center rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-600 dark:bg-amber-500/15 dark:text-orange-400">
-                                        Perawatan & Perbaikan
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm text-gray-800 sm:px-6 dark:text-white/90">
-                                    Service AC Kamar B1 & Ganti Kran Kamar Mandi Lantai 2
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-red-600 sm:px-6 dark:text-red-400">
-                                    Rp 300.000
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <button type="button" class="rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200 dark:bg-white/10 dark:text-blue-300 dark:hover:bg-white/15">
-                                        Lihat Nota
-                                    </button>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
+                            <?php if (!empty($daftarPengeluaran)): ?>
+                                <?php foreach ($daftarPengeluaran as $i => $pg): ?>
+                                    <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= $i + 1 ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= format_tanggal_id($pg['tanggal_pengeluaran']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <span class="inline-flex items-center rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
+                                                <?= e($pg['kategori']) ?>
+                                            </span>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm text-gray-800 sm:px-6 dark:text-white/90">
+                                            <?= e($pg['deskripsi']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-red-600 sm:px-6 dark:text-red-400">
+                                            <?= format_rupiah($pg['nominal']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?php if (!empty($pg['bukti_pengeluaran'])): ?>
+                                                <a href="../<?= e($pg['bukti_pengeluaran']) ?>" target="_blank"
+                                                    class="rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200 dark:bg-white/10 dark:text-blue-300 dark:hover:bg-white/15">
+                                                    Lihat Nota
+                                                </a>
+                                            <?php else: ?>
+                                                <span class="text-xs text-gray-400">-</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <form action="" method="POST" onsubmit="return confirm('Hapus data pengeluaran ini?');" class="inline">
+                                                <input type="hidden" name="id_pengeluaran" value="<?= (int) $pg['id_pengeluaran'] ?>">
+                                                <button type="submit" name="hapus_pengeluaran"
+                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                    Hapus
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr>
+                                    <td colspan="7" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                                        Belum ada data pengeluaran di database.
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
                         </tbody>
                     </table>
                 </div>

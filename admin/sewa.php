@@ -1,4 +1,77 @@
 <?php
+require_once __DIR__ . '/../config/database.php';
+require_admin();
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if (require_db_for_post()) {
+        try {
+            if (isset($_POST['simpan_sewa'])) {
+                $idPenyewa    = (int) ($_POST['id_penyewa'] ?? 0);
+                $idKamar      = (int) ($_POST['id_kamar'] ?? 0);
+                $hargaSewa    = (float) ($_POST['harga_sewa'] ?? 0);
+                $durasiSewa   = max(1, (int) ($_POST['durasi_sewa'] ?? 1));
+                $tanggalMasuk = trim($_POST['tanggal_masuk'] ?? '');
+                $tanggalKeluar = trim($_POST['tanggal_keluar'] ?? '');
+                $statusSewa   = trim($_POST['status_sewa'] ?? 'aktif');
+
+                if ($hargaSewa <= 0 && $idKamar > 0) {
+                    $kamarRow = db_fetch_one('SELECT harga_perbulan FROM kamar WHERE id_kamar = ? LIMIT 1', [$idKamar]);
+                    if ($kamarRow) {
+                        $hargaSewa = (float) $kamarRow['harga_perbulan'];
+                    }
+                }
+
+                if ($idPenyewa <= 0 || $idKamar <= 0 || $hargaSewa <= 0 || $tanggalMasuk === '' || $tanggalKeluar === '') {
+                    set_flash('error', 'Lengkapi semua data sewa dengan benar.');
+                } else {
+                    db()->beginTransaction();
+                    $stmt = db()->prepare(
+                        'INSERT INTO sewa (id_penyewa, id_kamar, harga_sewa, durasi_sewa, tanggal_masuk, tanggal_keluar, status_sewa)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    );
+                    $stmt->execute([$idPenyewa, $idKamar, $hargaSewa, $durasiSewa, $tanggalMasuk, $tanggalKeluar, $statusSewa]);
+
+                    if ($statusSewa === 'aktif') {
+                        $stmtUpd = db()->prepare("UPDATE kamar SET status = 'terisi' WHERE id_kamar = ?");
+                        $stmtUpd->execute([$idKamar]);
+                    }
+                    db()->commit();
+                    set_flash('success', 'Data transaksi sewa berhasil disimpan.');
+                }
+            } elseif (isset($_POST['hapus_sewa'])) {
+                $idSewa = (int) ($_POST['id_sewa'] ?? 0);
+                if ($idSewa > 0) {
+                    $stmt = db()->prepare('DELETE FROM sewa WHERE id_sewa = ?');
+                    $stmt->execute([$idSewa]);
+                    set_flash('success', 'Data sewa berhasil dihapus.');
+                }
+            }
+        } catch (PDOException $e) {
+            if (db()->inTransaction()) {
+                db()->rollBack();
+            }
+            set_flash('error', 'Terjadi kesalahan database: ' . $e->getMessage());
+        }
+    }
+    redirect_self();
+}
+
+$daftarPenyewa = db_fetch_all('SELECT id_penyewa, nama FROM penyewa ORDER BY nama ASC');
+$daftarKamar   = db_fetch_all(
+    'SELECT k.id_kamar, k.no_kamar, k.harga_perbulan, k.status, l.no_lantai
+     FROM kamar k
+     LEFT JOIN lantai l ON l.id_lantai = k.id_lantai
+     ORDER BY k.no_kamar ASC'
+);
+$daftarSewa = db_fetch_all(
+    'SELECT s.id_sewa, s.harga_sewa, s.durasi_sewa, s.tanggal_masuk, s.tanggal_keluar, s.status_sewa,
+            p.nama AS nama_penyewa, k.no_kamar
+     FROM sewa s
+     LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
+     LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
+     ORDER BY s.id_sewa DESC'
+);
+
 $pageTitle = "Data Sewa";
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/sidebar.php';
@@ -23,9 +96,9 @@ include __DIR__ . '/../includes/topbar.php';
                         <select id="id_penyewa" name="id_penyewa" required
                             class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                             <option value="" selected disabled>Pilih Penyewa</option>
-                            <option value="1">1 - Budi Santoso</option>
-                            <option value="2">2 - Siti Aminah</option>
-                            <option value="3">3 - Andi Pratama</option>
+                            <?php foreach ($daftarPenyewa as $p): ?>
+                                <option value="<?= (int) $p['id_penyewa'] ?>"><?= e($p['nama']) ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
 
@@ -35,9 +108,11 @@ include __DIR__ . '/../includes/topbar.php';
                         <select id="id_kamar" name="id_kamar" required
                             class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                             <option value="" selected disabled>Pilih Kamar</option>
-                            <option value="1" data-harga="850000">Kamar A1 - Lantai 1 (Rp 850.000/bln)</option>
-                            <option value="2" data-harga="1000000">Kamar A2 - Lantai 1 (Rp 1.000.000/bln)</option>
-                            <option value="3" data-harga="1250000">Kamar B1 - Lantai 2 (Rp 1.250.000/bln)</option>
+                            <?php foreach ($daftarKamar as $k): ?>
+                                <option value="<?= (int) $k['id_kamar'] ?>" data-harga="<?= (int) $k['harga_perbulan'] ?>">
+                                    <?= e($k['no_kamar']) ?> - <?= e($k['no_lantai'] ?? '-') ?> (<?= format_rupiah($k['harga_perbulan']) ?>/bln)
+                                </option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
 
@@ -79,9 +154,9 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="status_sewa" class="block text-sm font-medium text-gray-700 mb-1">Status Sewa</label>
                         <select id="status_sewa" name="status_sewa" required
                             class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                            <option value="Aktif" selected>Aktif</option>
-                            <option value="Selesai">Selesai</option>
-                            <option value="Batal">Batal</option>
+                            <option value="aktif" selected>Aktif</option>
+                            <option value="selesai">Selesai</option>
+                            <option value="batal">Batal</option>
                         </select>
                     </div>
                 </div>
@@ -98,7 +173,7 @@ include __DIR__ . '/../includes/topbar.php';
                 </div>
             </form>
 
-            <!-- <script>
+            <script>
                 const selectKamar = document.getElementById('id_kamar');
                 const inputHargaTampil = document.getElementById('harga_sewa_tampil');
                 const inputHargaAsli = document.getElementById('harga_sewa');
@@ -115,7 +190,7 @@ include __DIR__ . '/../includes/topbar.php';
                         inputHargaTampil.value = '';
                     }
                 });
-            </script> -->
+            </script>
         </div>
     </div>
 
@@ -163,45 +238,60 @@ include __DIR__ . '/../includes/topbar.php';
                             </tr>
                         </thead>
                         <tbody id="table-body" class="divide-y divide-gray-100 dark:divide-white/5">
-                            <!-- Contoh Baris Data (Nanti diganti loop PHP) -->
-                            <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    1
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                    Budi Santoso
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    Kamar A1
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    Rp 850.000
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    6 Bulan
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    01 Des 2026
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    01 Jun 2027
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <span class="inline-flex items-center rounded-lg bg-green-50 px-2 py-0.5 text-xs font-medium text-green-600 dark:bg-green-500/15 dark:text-green-400">
-                                        Aktif
-                                    </span>
-                                </td>
-                                <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    <div class="flex items-center gap-2">
-                                        <button type="button" class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
-                                            Edit
-                                        </button>
-                                        <button type="button" class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                            Hapus
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
+                            <?php if (!empty($daftarSewa)): ?>
+                                <?php foreach ($daftarSewa as $i => $s): ?>
+                                    <?php
+                                    $statusCls = match ($s['status_sewa']) {
+                                        'aktif' => 'bg-green-50 text-green-600 dark:bg-green-500/15 dark:text-green-400',
+                                        'batal' => 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400',
+                                        default => 'bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300',
+                                    };
+                                    ?>
+                                    <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= $i + 1 ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
+                                            <?= e($s['nama_penyewa'] ?? '-') ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= e($s['no_kamar'] ?? '-') ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= format_rupiah($s['harga_sewa']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= (int) $s['durasi_sewa'] ?> Bulan
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= format_tanggal_id($s['tanggal_masuk']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?= format_tanggal_id($s['tanggal_keluar']) ?>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <span class="inline-flex items-center rounded-lg px-2 py-0.5 text-xs font-medium capitalize <?= $statusCls ?>">
+                                                <?= e($s['status_sewa']) ?>
+                                            </span>
+                                        </td>
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <form action="" method="POST" onsubmit="return confirm('Hapus data sewa ini?');" class="inline">
+                                                <input type="hidden" name="id_sewa" value="<?= (int) $s['id_sewa'] ?>">
+                                                <button type="submit" name="hapus_sewa"
+                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                    Hapus
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr>
+                                    <td colspan="9" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                                        Belum ada data transaksi sewa di database.
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
                         </tbody>
                     </table>
                 </div>

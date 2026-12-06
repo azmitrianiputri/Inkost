@@ -1,3 +1,56 @@
+<?php
+require_once __DIR__ . '/../config/database.php';
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['login'])) {
+    if (require_db_for_post()) {
+        $loginId  = trim($_POST['login_id'] ?? '');
+        $password = $_POST['password'] ?? '';
+
+        if ($loginId === '' || $password === '') {
+            set_flash('error', 'Username/Email dan password wajib diisi.');
+        } else {
+            try {
+                $stmt = db()->prepare('SELECT id_user, username, email, password, role FROM user WHERE username = ? OR email = ? LIMIT 1');
+                $stmt->execute([$loginId, $loginId]);
+                $user = $stmt->fetch();
+
+                if ($user && verify_user_password($password, $user['password'])) {
+                    $nama = $user['username'];
+                    if ($user['role'] === 'admin') {
+                        $detail = db_fetch_one('SELECT id_admin, nama FROM admin WHERE id_user = ? LIMIT 1', [$user['id_user']]);
+                        if ($detail) {
+                            $nama = $detail['nama'];
+                            $_SESSION['id_admin'] = $detail['id_admin'];
+                        }
+                    } else {
+                        $detail = db_fetch_one('SELECT id_penyewa, nama FROM penyewa WHERE id_user = ? LIMIT 1', [$user['id_user']]);
+                        if ($detail) {
+                            $nama = $detail['nama'];
+                            $_SESSION['id_penyewa'] = $detail['id_penyewa'];
+                        }
+                    }
+
+                    $_SESSION['user_id']  = $user['id_user'];
+                    $_SESSION['username'] = $user['username'];
+                    $_SESSION['email']    = $user['email'];
+                    $_SESSION['role']     = $user['role'];
+                    $_SESSION['nama']     = $nama;
+
+                    header('Location: ../index.php');
+                    exit;
+                } else {
+                    set_flash('error', 'Username/Email atau password salah.');
+                }
+            } catch (PDOException $e) {
+                set_flash('error', 'Gagal memproses login: ' . $e->getMessage());
+            }
+        }
+    }
+    redirect_self();
+}
+
+$loginFlash = get_flash();
+?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -14,6 +67,17 @@
             <h1 class="text-2xl font-bold text-gray-800 dark:text-white">In<span class="text-blue-600">Kost</span></h1>
             <p class="mt-1.5 text-sm text-gray-500 dark:text-gray-400">Masuk ke akun Admin atau Penyewa</p>
         </div>
+
+        <?php if ($loginFlash): ?>
+            <?php
+            $alertClass = $loginFlash['type'] === 'success'
+                ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-500/30 dark:bg-green-500/15 dark:text-green-400'
+                : 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-400';
+            ?>
+            <div class="mb-4 rounded-xl border px-4 py-3 text-sm font-medium <?= $alertClass ?>">
+                <?= e($loginFlash['message']) ?>
+            </div>
+        <?php endif; ?>
 
         <form action="" method="POST" class="space-y-4">
             <!-- Username atau Email -->

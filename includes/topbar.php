@@ -36,6 +36,23 @@
                     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
                 </svg>
             </button>
-            <span class="me-1 block text-sm font-medium dark:text-white">Admin</span>
+            <div class="flex items-center gap-2">
+                <span class="me-1 block text-sm font-medium dark:text-white"><?= function_exists('e') ? e($_SESSION['nama'] ?? 'Admin') : 'Admin' ?></span>
+                <?php if (function_exists('is_logged_in') && is_logged_in()): ?>
+                    <span class="hidden rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium capitalize text-blue-600 sm:inline-block dark:bg-blue-500/15 dark:text-blue-400">
+                        <?= e($_SESSION['role'] ?? 'admin') ?>
+                    </span>
+                    <a href="/auth/logout.php"
+                        class="rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-600 transition hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
+                        Keluar
+                    </a>
+                <?php else: ?>
+                    <a href="/auth/login.php"
+                        class="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-blue-700">
+                        Login
+                    </a>
+                <?php endif; ?>
+            </div>
         </div>
     </header>
+    <?php if (function_exists('render_flash')) render_flash(); ?>
