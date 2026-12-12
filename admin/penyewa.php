@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['admin']);
 require_admin();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -102,12 +105,12 @@ include __DIR__ . '/../includes/topbar.php';
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                     <div>
                         <label for="username" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">Username</label>
-                        <input type="text" id="username" name="username" placeholder="Contoh: budi_santoso" required
+                        <input type="text" id="username" name="username" placeholder="Contoh: Azmi_Triani" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40">
                     </div>
                     <div>
                         <label for="email" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">Email</label>
-                        <input type="email" id="email" name="email" placeholder="budi@email.com" required
+                        <input type="email" id="email" name="email" placeholder="azmi@email.com" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40">
                     </div>
                     <div>
@@ -127,7 +130,7 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="nama" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Nama Lengkap
                         </label>
-                        <input type="text" id="nama" name="nama" placeholder="Masukkan nama lengkap"
+                        <input type="text" id="nama" name="nama" placeholder="Masukkan nama lengkap" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -136,7 +139,8 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="nik" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             NIK
                         </label>
-                        <input type="text" id="nik" name="nik" maxlength="16" placeholder="Masukkan 16 digit NIK"
+                        <input type="text" id="nik" name="nik" maxlength="16" inputmode="numeric" pattern="[0-9]{16}"
+                            oninput="this.value = this.value.replace(/[^0-9]/g, '')" title="NIK harus terdiri dari 16 digit angka" placeholder="Masukkan 16 digit NIK" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -145,7 +149,10 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="no_telp" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             No. Telepon
                         </label>
-                        <input type="text" id="no_telp" name="no_telp" placeholder="Contoh: 081234567890"
+                        <input type="text" id="no_telp" name="no_telp" maxlength="15" inputmode="numeric" pattern="[0-9]{10,15}"
+                            oninput="this.value = this.value.replace(/[^0-9]/g, '')"
+                            title="Nomor telepon harus berupa 10 sampai 15 digit angka"
+                            placeholder="Contoh: 081234567890" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -155,7 +162,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Jenis Kelamin
                         </label>
                         <div class="relative">
-                            <select id="jenis_kelamin" name="jenis_kelamin"
+                            <select id="jenis_kelamin" name="jenis_kelamin" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" disabled selected>Pilih Jenis Kelamin</option>
                                 <option value="L">Laki-laki</option>
@@ -174,7 +181,7 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="pekerjaan" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Pekerjaan
                         </label>
-                        <input type="text" id="pekerjaan" name="pekerjaan" placeholder="Contoh: Mahasiswa / Karyawan Swasta"
+                        <input type="text" id="pekerjaan" name="pekerjaan" placeholder="Contoh: Mahasiswa / Karyawan Swasta" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -184,7 +191,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Provinsi
                         </label>
                         <div class="relative">
-                            <select id="provinsi" name="provinsi"
+                            <select id="provinsi" name="provinsi" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" disabled selected>Pilih Provinsi</option>
                                 <?php foreach ($daftarProvinsi as $prov): ?>
@@ -207,7 +214,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Kota / Kabupaten
                         </label>
                         <div class="relative">
-                            <select id="kota" name="kota"
+                            <select id="kota" name="kota" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" disabled selected>Pilih Kota / Kabupaten</option>
                             </select>
@@ -225,7 +232,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Kecamatan
                         </label>
                         <div class="relative">
-                            <select id="kecamatan" name="kecamatan"
+                            <select id="kecamatan" name="kecamatan" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" disabled selected>Pilih Kecamatan</option>
                             </select>
@@ -243,7 +250,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Desa / Kelurahan
                         </label>
                         <div class="relative">
-                            <select id="desa" name="desa"
+                            <select id="desa" name="desa" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
                                 <option value="" disabled selected>Pilih Desa / Kelurahan</option>
                             </select>
@@ -338,14 +345,21 @@ include __DIR__ . '/../includes/topbar.php';
                                             <?= e(trim(($p['kota'] ?? '') . ($p['provinsi'] ? ', ' . $p['provinsi'] : ''), ', ') ?: '-') ?>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <form action="" method="POST" onsubmit="return confirm('Hapus data penyewa ini?');" class="inline">
-                                                <input type="hidden" name="id_penyewa" value="<?= (int) $p['id_penyewa'] ?>">
-                                                <input type="hidden" name="id_user" value="<?= (int) ($p['id_user'] ?? 0) ?>">
-                                                <button type="submit" name="hapus_penyewa"
-                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                    Hapus
-                                                </button>
-                                            </form>
+                                            <div class="flex items-center gap-2">
+                                                <a href="edit_penyewa.php?id=<?= (int) $p['id_penyewa'] ?>"
+                                                    class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-orange-400">
+                                                    Edit
+                                                </a>
+
+                                                <form action="" method="POST" onsubmit="return confirm('Hapus data penyewa ini?');" class="inline">
+                                                    <input type="hidden" name="id_penyewa" value="<?= (int) $p['id_penyewa'] ?>">
+                                                    <input type="hidden" name="id_user" value="<?= (int) ($p['id_user'] ?? 0) ?>">
+                                                    <button type="submit" name="hapus_penyewa"
+                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                        Hapus
+                                                    </button>
+                                                </form>
+                                            </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -367,7 +381,7 @@ include __DIR__ . '/../includes/topbar.php';
 <script>
     const selProv = document.getElementById('provinsi');
     const selKota = document.getElementById('kota');
-    const selKec  = document.getElementById('kecamatan');
+    const selKec = document.getElementById('kecamatan');
     const selDesa = document.getElementById('desa');
 
     function resetSelect(el, placeholder) {

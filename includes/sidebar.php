@@ -34,7 +34,7 @@ $inactive_class = 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover
                 <p class="mb-2 px-3 text-xs font-semibold text-gray-400 uppercase">MENU PENYEWA</p>
                 <ul class="space-y-1">
                     <li>
-                        <a href="/index.php" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm <?= ($current_page == 'index.php') ? $active_class : $inactive_class ?>">
+                        <a href="/user/dashboard.php" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm <?= ($current_page == 'index.php') ? $active_class : $inactive_class ?>">
                             <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <rect x="3" y="3" width="7" height="7" rx="1" />
                                 <rect x="14" y="3" width="7" height="7" rx="1" />
@@ -98,6 +98,7 @@ $inactive_class = 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover
                 </ul>
             </div>
         <?php else: ?>
+
             <!-- MENU ADMIN -->
             <div>
                 <p class="mb-2 px-3 text-xs font-semibold text-gray-400 uppercase">MENU</p>

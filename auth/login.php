@@ -1,6 +1,20 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// Kalau sudah login, langsung lempar ke halaman sesuai role
+if (!empty($_SESSION['user_id']) && !empty($_SESSION['role'])) {
+    if ($_SESSION['role'] === 'admin') {
+        header('Location: /index.php');
+        exit;
+    }
+    header('Location: /user/dashboard.php');
+    exit;
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['login'])) {
     if (require_db_for_post()) {
         $loginId  = trim($_POST['login_id'] ?? '');
@@ -15,6 +29,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['login'])) 
                 $user = $stmt->fetch();
 
                 if ($user && verify_user_password($password, $user['password'])) {
+                    session_regenerate_id(true);
+
+                    // Bersihkan session detail lama sebelum isi ulang
+                    unset($_SESSION['id_admin'], $_SESSION['id_penyewa']);
+
                     $nama = $user['username'];
                     if ($user['role'] === 'admin') {
                         $detail = db_fetch_one('SELECT id_admin, nama FROM admin WHERE id_user = ? LIMIT 1', [$user['id_user']]);
@@ -22,12 +41,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['login'])) 
                             $nama = $detail['nama'];
                             $_SESSION['id_admin'] = $detail['id_admin'];
                         }
+                        $redirectTo = '/index.php';
                     } else {
                         $detail = db_fetch_one('SELECT id_penyewa, nama FROM penyewa WHERE id_user = ? LIMIT 1', [$user['id_user']]);
                         if ($detail) {
                             $nama = $detail['nama'];
                             $_SESSION['id_penyewa'] = $detail['id_penyewa'];
                         }
+                        $redirectTo = '/user/dashboard.php';
                     }
 
                     $_SESSION['user_id']  = $user['id_user'];
@@ -36,7 +57,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['login'])) 
                     $_SESSION['role']     = $user['role'];
                     $_SESSION['nama']     = $nama;
 
-                    header('Location: ../index.php');
+                    header('Location: ' . $redirectTo);
                     exit;
                 } else {
                     set_flash('error', 'Username/Email atau password salah.');
@@ -51,6 +72,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['login'])) 
 
 $loginFlash = get_flash();
 ?>
+
 <!DOCTYPE html>
 <html lang="id">
 <head>

@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['penyewa']);
 $idPenyewa = require_penyewa();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['kirim_pembayaran'])) {
@@ -89,6 +92,14 @@ $riwayatPembayaran = db_fetch_all(
      ORDER BY pb.tanggal_bayar DESC, pb.id_pembayaran DESC',
     [$idPenyewa]
 );
+
+$pembayaranPerTagihan = [];
+foreach ($riwayatPembayaran as $pbRow) {
+    $tid = (int) ($pbRow['id_tagihan'] ?? 0);
+    if ($tid > 0) {
+        $pembayaranPerTagihan[$tid][] = $pbRow;
+    }
+}
 
 $pageTitle = "Tagihan & Pembayaran Saya";
 include __DIR__ . '/../includes/header.php';
@@ -190,20 +201,27 @@ include __DIR__ . '/../includes/topbar.php';
                     <table class="min-w-full">
                         <thead class="border-b border-gray-100 dark:border-white/5">
                             <tr>
-                                <th class="px-5 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">No</th>
-                                <th class="px-5 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Keterangan</th>
-                                <th class="px-5 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Nominal</th>
-                                <th class="px-5 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Terbayar</th>
-                                <th class="px-5 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Jatuh Tempo</th>
-                                <th class="px-5 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Status</th>
+                                <th class="px-4 py-2.5 text-start text-[11px] font-medium whitespace-nowrap text-gray-500 dark:text-gray-400">No</th>
+                                <th class="px-4 py-2.5 text-start text-[11px] font-medium text-gray-500 dark:text-gray-400">Keterangan</th>
+                                <th class="px-4 py-2.5 text-start text-[11px] font-medium whitespace-nowrap text-gray-500 dark:text-gray-400">Nominal</th>
+                                <th class="px-4 py-2.5 text-start text-[11px] font-medium whitespace-nowrap text-gray-500 dark:text-gray-400">Terbayar</th>
+                                <th class="px-4 py-2.5 text-start text-[11px] font-medium whitespace-nowrap text-gray-500 dark:text-gray-400">Sisa Bayar</th>
+                                <th class="px-4 py-2.5 text-start text-[11px] font-medium whitespace-nowrap text-gray-500 dark:text-gray-400">Jatuh Tempo</th>
+                                <th class="px-4 py-2.5 text-start text-[11px] font-medium whitespace-nowrap text-gray-500 dark:text-gray-400">Status</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-white/5">
                             <?php if (!empty($semuaTagihan)): ?>
                                 <?php foreach ($semuaTagihan as $i => $t): ?>
                                     <?php
-                                    $isLunas = ($t['status_tagihan'] === 'lunas');
+                                    $tid       = (int) $t['id_tagihan'];
+                                    $nominal   = (float) ($t['nominal_tagihan'] ?? 0);
+                                    $terbayar  = (float) ($t['total_bayar'] ?? 0);
+                                    $sisaBayar = max(0, $nominal - $terbayar);
+
+                                    $isLunas   = ($t['status_tagihan'] === 'lunas' || $sisaBayar <= 0);
                                     $isOverdue = (!$isLunas && strtotime($t['jatuh_tempo']) < strtotime(date('Y-m-d')));
+
                                     if ($isLunas) {
                                         $sText = 'Lunas';
                                         $sCls  = 'bg-green-50 text-green-600 dark:bg-green-500/15 dark:text-green-400';
@@ -217,23 +235,53 @@ include __DIR__ . '/../includes/topbar.php';
                                         $sText = 'Belum Lunas';
                                         $sCls  = 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-orange-400';
                                     }
+
+                                    $listBayar = $pembayaranPerTagihan[$tid] ?? [];
+                                    $noKamarLabel = !empty($t['no_kamar']) ? 'Kamar ' . trim((string) $t['no_kamar']) : '-';
+                                    $ketBersih = preg_replace('/\s*-\s*Kamar\s+' . preg_quote((string) ($t['no_kamar'] ?? ''), '/') . '$/i', '', (string) $t['keterangan_tagihan']);
                                     ?>
-                                    <tr>
-                                        <td class="px-5 py-3.5 text-sm text-gray-500 dark:text-gray-400"><?= $i + 1 ?></td>
-                                        <td class="px-5 py-3.5 text-sm font-medium text-gray-800 dark:text-white/90">
-                                            Kamar <?= e($t['no_kamar'] ?? '-') ?> • <?= e($t['keterangan_tagihan']) ?>
+                                    <tr class="align-top">
+                                        <td class="px-4 py-3 text-xs whitespace-nowrap text-gray-500 dark:text-gray-400"><?= $i + 1 ?></td>
+                                        <td class="px-4 py-3 text-xs text-gray-800 dark:text-white/90">
+                                            <div class="font-semibold">
+                                                <?= e($noKamarLabel) ?> &bull; <?= e($ketBersih) ?>
+                                            </div>
+
+                                            <?php if (!empty($listBayar)): ?>
+                                                <div class="mt-2 space-y-1.5">
+                                                    <?php foreach ($listBayar as $itemBayar): ?>
+                                                        <?php $isVerif = ($itemBayar['id_admin'] !== null); ?>
+                                                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/80 px-2.5 py-1.5 text-[11px] dark:border-white/5 dark:bg-white/[0.02]">
+                                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                                <span class="text-gray-500 dark:text-gray-400"><?= format_tanggal_id($itemBayar['tanggal_bayar']) ?></span>
+                                                                <span class="text-gray-300 dark:text-gray-600">&bull;</span>
+                                                                <span class="font-semibold text-gray-800 dark:text-white/90"><?= format_rupiah($itemBayar['jumlah_bayar']) ?></span>
+                                                                <span class="rounded bg-gray-200/70 px-1.5 py-0.5 text-[10px] font-medium uppercase text-gray-600 dark:bg-white/10 dark:text-gray-300">
+                                                                    <?= e($itemBayar['metode_bayar']) ?>
+                                                                </span>
+                                                            </div>
+                                                            <span class="whitespace-nowrap font-medium <?= $isVerif ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-orange-400' ?>">
+                                                                <?= $isVerif ? 'Terverifikasi' : 'Menunggu Verifikasi' ?>
+                                                            </span>
+                                                        </div>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            <?php endif; ?>
                                         </td>
-                                        <td class="px-5 py-3.5 text-sm text-gray-800 dark:text-white/90"><?= format_rupiah($t['nominal_tagihan']) ?></td>
-                                        <td class="px-5 py-3.5 text-sm text-gray-500 dark:text-gray-400"><?= format_rupiah($t['total_bayar'] ?? 0) ?></td>
-                                        <td class="px-5 py-3.5 text-sm text-gray-500 dark:text-gray-400"><?= format_tanggal_id($t['jatuh_tempo']) ?></td>
-                                        <td class="px-5 py-3.5 text-sm">
-                                            <span class="inline-flex items-center rounded-lg px-2 py-0.5 text-xs font-medium <?= $sCls ?>"><?= $sText ?></span>
+                                        <td class="px-4 py-3 text-xs whitespace-nowrap text-gray-800 dark:text-white/90"><?= format_rupiah($nominal) ?></td>
+                                        <td class="px-4 py-3 text-xs whitespace-nowrap text-gray-500 dark:text-gray-400"><?= format_rupiah($terbayar) ?></td>
+                                        <td class="px-4 py-3 text-xs whitespace-nowrap font-semibold <?= $sisaBayar > 0 ? 'text-amber-600 dark:text-orange-400' : 'text-green-600 dark:text-green-400' ?>">
+                                            <?= format_rupiah($sisaBayar) ?>
+                                        </td>
+                                        <td class="px-4 py-3 text-xs whitespace-nowrap text-gray-500 dark:text-gray-400"><?= format_tanggal_id($t['jatuh_tempo']) ?></td>
+                                        <td class="px-4 py-3 text-xs whitespace-nowrap">
+                                            <span class="inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-medium <?= $sCls ?>"><?= $sText ?></span>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="6" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">Belum ada tagihan.</td>
+                                    <td colspan="7" class="px-4 py-6 text-center text-xs text-gray-500 dark:text-gray-400">Belum ada tagihan.</td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>

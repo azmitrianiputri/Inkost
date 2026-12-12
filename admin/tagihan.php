@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['admin']);
 require_admin();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -218,14 +221,19 @@ include __DIR__ . '/../includes/topbar.php';
                             <?php if (!empty($daftarTagihan)): ?>
                                 <?php foreach ($daftarTagihan as $i => $t): ?>
                                     <?php
-                                    $isOverdue = ($t['status_tagihan'] !== 'lunas' && strtotime($t['jatuh_tempo']) < strtotime(date('Y-m-d')));
-                                    if ($t['status_tagihan'] === 'lunas') {
+                                    $nominalAwal = (float) $t['nominal_tagihan'];
+                                    $sudahBayar  = (float) $t['total_bayar'];
+                                    $sisaTagihan = max(0, $nominalAwal - $sudahBayar);
+
+                                    $isOverdue = ($t['status_tagihan'] !== 'lunas' && $sisaTagihan > 0 && strtotime($t['jatuh_tempo']) < strtotime(date('Y-m-d')));
+
+                                    if ($t['status_tagihan'] === 'lunas' || $sisaTagihan <= 0) {
                                         $statusLabel = 'Lunas';
                                         $statusCls   = 'bg-green-50 text-green-600 dark:bg-green-500/15 dark:text-green-400';
                                     } elseif ($isOverdue) {
                                         $statusLabel = 'Jatuh Tempo';
                                         $statusCls   = 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400';
-                                    } elseif ($t['status_tagihan'] === 'cicil') {
+                                    } elseif ($t['status_tagihan'] === 'cicil' || $sudahBayar > 0) {
                                         $statusLabel = 'Cicil';
                                         $statusCls   = 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400';
                                     } else {
@@ -244,8 +252,16 @@ include __DIR__ . '/../includes/topbar.php';
                                         <td class="px-5 py-4 text-start text-sm text-gray-500 sm:px-6 dark:text-gray-400">
                                             <?= e($t['keterangan_tagihan']) ?>
                                         </td>
-                                        <td class="px-5 py-4 text-start text-sm font-medium whitespace-nowrap text-gray-800 sm:px-6 dark:text-white/90">
-                                            <?= format_rupiah($t['nominal_tagihan']) ?>
+                                        <!-- otomatis nominal di tabel berkurang (sesuai sama sisa bayar kalo cicil) tapi di database ga akan keubah -->
+                                        <td class="px-5 py-4 text-start text-sm whitespace-nowrap sm:px-6">
+                                            <div class="font-medium text-gray-800 dark:text-white/90">
+                                                <?= format_rupiah($sisaTagihan) ?>
+                                            </div>
+                                            <?php if ($sudahBayar > 0): ?>
+                                                <div class="text-xs text-gray-500 dark:text-gray-400">
+                                                    Total: <?= format_rupiah($nominalAwal) ?> · Dibayar: <?= format_rupiah($sudahBayar) ?>
+                                                </div>
+                                            <?php endif; ?>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
                                             <?= format_tanggal_id($t['jatuh_tempo']) ?>

@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['admin']);
 require_admin();
 
 $currentAdminId = (int) ($_SESSION['id_admin'] ?? 1);
@@ -409,8 +412,11 @@ include __DIR__ . '/../includes/topbar.php';
                                             <?= e($metodeLabel) ?>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
+                                            <?php
+                                            $buktiUrl = !empty($pb['bukti_bayar']) ? '../' . $pb['bukti_bayar'] : '';
+                                            ?>
                                             <button type="button"
-                                                onclick="bukaModalBukti('<?= e($penyewaNama) ?>', '<?= e($infoTagihan) ?>', '<?= e(format_rupiah($pb['jumlah_bayar'])) ?>', '<?= e($metodeLabel) ?>', '<?= e(format_tanggal_id($pb['tanggal_bayar'])) ?>', '<?= e($statusText) ?>', <?= (int) $pb['id_pembayaran'] ?>, <?= (int) $pb['id_tagihan'] ?>)"
+                                                onclick="bukaModalBukti('<?= e($penyewaNama) ?>', '<?= e($infoTagihan) ?>', '<?= e(format_rupiah($pb['jumlah_bayar'])) ?>', '<?= e($metodeLabel) ?>', '<?= e(format_tanggal_id($pb['tanggal_bayar'])) ?>', '<?= e($statusText) ?>', <?= (int) $pb['id_pembayaran'] ?>, <?= (int) $pb['id_tagihan'] ?>, '<?= e($buktiUrl) ?>')"
                                                 class="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-600 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-400">
                                                 Lihat Bukti
                                             </button>
@@ -494,13 +500,22 @@ include __DIR__ . '/../includes/topbar.php';
                 </div>
             </div>
 
-            <!-- Preview Gambar Struk (Placeholder Dummy) -->
-            <div class="mt-4 flex h-52 flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-50/70 text-center dark:border-gray-700 dark:bg-gray-800/50">
-                <svg class="h-10 w-10 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
-                </svg>
-                <p class="mt-2 text-xs font-medium text-gray-600 dark:text-gray-300">Preview Foto Struk Bukti Bayar</p>
-                <p class="text-[11px] text-gray-400">(Nanti menampilkan gambar dari folder uploads/bukti/)</p>
+            <!-- Preview Bukti Bayar -->
+            <div id="modalPreviewContainer" class="mt-4 flex min-h-52 flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-gray-300 bg-gray-50/70 p-2 text-center dark:border-gray-700 dark:bg-gray-800/50">
+                <!-- Jika file gambar (JPG/PNG) -->
+                <img id="modalBuktiImg" src="" alt="Bukti Pembayaran" class="hidden max-h-72 w-auto rounded-lg object-contain" />
+
+                <!-- Jika file PDF -->
+                <iframe id="modalBuktiPdf" src="" class="hidden h-72 w-full rounded-lg border-0"></iframe>
+
+                <!-- Jika belum ada bukti / file kosong -->
+                <div id="modalBuktiKosong" class="flex flex-col items-center justify-center py-6">
+                    <svg class="h-10 w-10 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+                    </svg>
+                    <p class="mt-2 text-xs font-medium text-gray-600 dark:text-gray-300">Tidak ada lampiran bukti bayar</p>
+                    <p class="text-[11px] text-gray-400">(Pembayaran dicatat tanpa unggahan file)</p>
+                </div>
             </div>
 
             <!-- Tombol Aksi di Modal -->
@@ -573,11 +588,34 @@ include __DIR__ . '/../includes/topbar.php';
     const modalBukti = document.getElementById('modalBukti');
     const modalAksi = document.getElementById('modalAksiVerifikasi');
 
-    function bukaModalBukti(penyewa, tagihan, nominal, metode, tanggal, status, idPembayaran = 0, idTagihan = 0) {
+    function bukaModalBukti(penyewa, tagihan, nominal, metode, tanggal, status, idPembayaran = 0, idTagihan = 0, buktiUrl = '') {
         document.getElementById('modalPenyewa').textContent = penyewa;
         document.getElementById('modalSubjudul').textContent = tagihan;
         document.getElementById('modalNominal').textContent = nominal;
         document.getElementById('modalMetodeTanggal').textContent = metode + ' • ' + tanggal;
+
+        // Atur preview bukti bayar
+        const imgEl = document.getElementById('modalBuktiImg');
+        const pdfEl = document.getElementById('modalBuktiPdf');
+        const kosongEl = document.getElementById('modalBuktiKosong');
+
+        imgEl.classList.add('hidden');
+        pdfEl.classList.add('hidden');
+        kosongEl.classList.add('hidden');
+        imgEl.src = '';
+        pdfEl.src = '';
+
+        if (buktiUrl) {
+            if (buktiUrl.toLowerCase().endsWith('.pdf')) {
+                pdfEl.src = buktiUrl;
+                pdfEl.classList.remove('hidden');
+            } else {
+                imgEl.src = buktiUrl;
+                imgEl.classList.remove('hidden');
+            }
+        } else {
+            kosongEl.classList.remove('hidden');
+        }
 
         modalAksi.querySelectorAll('.modal-id-pembayaran').forEach(el => el.value = idPembayaran);
         modalAksi.querySelectorAll('.modal-id-tagihan').forEach(el => el.value = idTagihan);

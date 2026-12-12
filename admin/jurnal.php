@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['admin']);
 require_admin();
 
 $tglMulai   = trim($_GET['tgl_mulai'] ?? '');

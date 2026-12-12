@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['admin']);
 require_admin();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -275,14 +278,21 @@ include __DIR__ . '/../includes/topbar.php';
                                             </span>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <form action="" method="POST" onsubmit="return confirm('Hapus data sewa ini?');" class="inline">
-                                                <input type="hidden" name="id_sewa" value="<?= (int) $s['id_sewa'] ?>">
-                                                <button type="submit" name="hapus_sewa"
-                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                    Hapus
-                                                </button>
-                                            </form>
+                                            <div class="flex items-center gap-2">
+                                                <a href="edit_sewa.php?id=<?= (int) $s['id_sewa'] ?>"
+                                                    class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400">
+                                                    Edit
+                                                </a>
+                                                <form action="" method="POST" onsubmit="return confirm('Hapus data sewa ini?');" class="inline">
+                                                    <input type="hidden" name="id_sewa" value="<?= (int) $s['id_sewa'] ?>">
+                                                    <button type="submit" name="hapus_sewa"
+                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                        Hapus
+                                                    </button>
+                                                </form>
+                                            </div>
                                         </td>
+
                                     </tr>
                                 <?php endforeach; ?>
                             <?php else: ?>

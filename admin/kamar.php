@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['admin']);
 require_admin();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -135,7 +138,7 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="keterangan" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Keterangan
                         </label>
-                        <textarea id="keterangan" name="keterangan" rows="2" placeholder="Contoh: Area Putra & Dapur Bersama"
+                        <textarea id="keterangan" name="keterangan" rows="2" placeholder="Contoh: Area Putra & Dapur Bersama" required
                             class="w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40"></textarea>
                     </div>
 

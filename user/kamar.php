@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/auth.php';
+
+cek_akses(['penyewa']);
 $idPenyewa = require_penyewa();
 
 $sewaAktif = db_fetch_one(
