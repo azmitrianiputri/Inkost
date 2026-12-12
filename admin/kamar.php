@@ -32,6 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     set_flash('success', 'Data lantai berhasil dihapus.');
                 }
             } elseif (isset($_POST['simpan_kamar'])) {
+                $idKamarEdit   = (int) ($_POST['id_kamar_edit'] ?? 0);
                 $idLantai      = (int) ($_POST['id_lantai'] ?? 0);
                 $noKamar       = trim($_POST['no_kamar'] ?? '');
                 $hargaPerbulan = (float) ($_POST['harga_perbulan'] ?? 0);
@@ -47,9 +48,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     set_flash('error', 'Lengkapi semua data kamar dengan benar.');
                 } else {
                     db()->beginTransaction();
-                    $stmtKamar = db()->prepare('INSERT INTO kamar (id_lantai, no_kamar, status, harga_perbulan, harga_pertahun) VALUES (?, ?, ?, ?, ?)');
-                    $stmtKamar->execute([$idLantai, $noKamar, $status, $hargaPerbulan, $hargaPertahun]);
-                    $newKamarId = (int) db()->lastInsertId();
+
+                    if ($idKamarEdit > 0) {
+                        $stmtKamar = db()->prepare('UPDATE kamar SET id_lantai = ?, no_kamar = ?, status = ?, harga_perbulan = ?, harga_pertahun = ? WHERE id_kamar = ?');
+                        $stmtKamar->execute([$idLantai, $noKamar, $status, $hargaPerbulan, $hargaPertahun, $idKamarEdit]);
+
+                        $stmtDelDetail = db()->prepare('DELETE FROM detail_fasilitas_kamar WHERE id_kamar = ?');
+                        $stmtDelDetail->execute([$idKamarEdit]);
+
+                        $targetKamarId = $idKamarEdit;
+                        $pesanSukses   = 'Data kamar dan fasilitasnya berhasil diperbarui.';
+                    } else {
+                        $stmtKamar = db()->prepare('INSERT INTO kamar (id_lantai, no_kamar, status, harga_perbulan, harga_pertahun) VALUES (?, ?, ?, ?, ?)');
+                        $stmtKamar->execute([$idLantai, $noKamar, $status, $hargaPerbulan, $hargaPertahun]);
+                        $targetKamarId = (int) db()->lastInsertId();
+                        $pesanSukses   = 'Data kamar dan fasilitasnya berhasil disimpan.';
+                    }
+
 
                     if (is_array($fasilitasIds) && !empty($fasilitasIds)) {
                         $stmtDetail = db()->prepare('INSERT INTO detail_fasilitas_kamar (id_kamar, id_fasilitas, jumlah_fasilitas) VALUES (?, ?, ?)');
@@ -57,12 +72,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                             $fidInt = (int) $fid;
                             $jml    = max(1, (int) ($jumlahMap[$fid] ?? 1));
                             if ($fidInt > 0) {
-                                $stmtDetail->execute([$newKamarId, $fidInt, $jml]);
+                                $stmtDetail->execute([$targetKamarId, $fidInt, $jml]);
                             }
                         }
                     }
                     db()->commit();
-                    set_flash('success', 'Data kamar dan fasilitasnya berhasil disimpan.');
+                    set_flash('success', $pesanSukses);
                 }
             } elseif (isset($_POST['hapus_kamar'])) {
                 $idKamar = (int) ($_POST['id_kamar'] ?? 0);
@@ -85,6 +100,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     redirect_self();
 }
+
+$editLantaiData = null;
+if (!empty($_GET['edit_lantai'])) {
+    $stmt = db()->prepare('SELECT id_lantai, no_lantai, keterangan FROM lantai WHERE id_lantai = ?');
+    $stmt->execute([(int) $_GET['edit_lantai']]);
+    $editLantaiData = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+// Ambil data kamar & fasilitasnya jika sedang mode edit
+$editKamarData      = null;
+$editKamarFasilitas = [];
+if (!empty($_GET['edit_kamar'])) {
+    $idEdit = (int) $_GET['edit_kamar'];
+    $stmt   = db()->prepare('SELECT id_kamar, id_lantai, no_kamar, status, harga_perbulan, harga_pertahun FROM kamar WHERE id_kamar = ?');
+    $stmt->execute([$idEdit]);
+    $editKamarData = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+    if ($editKamarData) {
+        $stmtFas = db()->prepare('SELECT id_fasilitas, jumlah_fasilitas FROM detail_fasilitas_kamar WHERE id_kamar = ?');
+        $stmtFas->execute([$idEdit]);
+        foreach ($stmtFas->fetchAll(PDO::FETCH_ASSOC) as $ef) {
+            $editKamarFasilitas[(int) $ef['id_fasilitas']] = (int) $ef['jumlah_fasilitas'];
+        }
+    }
+}
+
+$baseUrl = strtok($_SERVER['REQUEST_URI'], '?');
 
 $daftarLantai         = db_fetch_all('SELECT id_lantai, no_lantai, keterangan FROM lantai ORDER BY id_lantai ASC');
 $fasilitasKamarMaster = db_fetch_all("SELECT id_fasilitas, nama_fasilitas FROM fasilitas WHERE kategori = 'kamar' ORDER BY nama_fasilitas ASC");
@@ -116,21 +158,26 @@ include __DIR__ . '/../includes/topbar.php';
 <!-- MAIN CONTENT -->
 <main>
     <!-- BAGIAN 1: FORM & TABEL DATA LANTAI -->
-    <div class="m-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+    <div id="section-lantai" class="m-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
         <!-- Form Tambah Lantai -->
         <div class="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3 lg:col-span-5">
             <div class="px-6 py-5">
-                <h3 class="text-base font-medium text-gray-800 dark:text-white/90">Form Data Lantai</h3>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Tambahkan data lantai bangunan kos.</p>
+                <h3 class="text-base font-medium text-gray-800 dark:text-white/90">
+                    <?= $editLantaiData ? 'Edit Data Lantai' : 'Form Data Lantai' ?>
+                </h3>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    <?= $editLantaiData ? 'Perbarui informasi lantai yang dipilih.' : 'Tambahkan data lantai bangunan kos.' ?>
+                </p>
             </div>
 
             <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-                <form action="" method="POST" class="space-y-4">
+                <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-4">
+                    <input type="hidden" name="id_lantai_edit" value="<?= (int) ($editLantaiData['id_lantai'] ?? 0) ?>">
                     <div>
                         <label for="no_lantai" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Nomor / Nama Lantai
                         </label>
-                        <input type="text" id="no_lantai" name="no_lantai" placeholder="Contoh: Lantai 1" required
+                        <input type="text" id="no_lantai" name="no_lantai" value="<?= e($editLantaiData['no_lantai'] ?? '') ?>" placeholder="Contoh: Lantai 1" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -139,17 +186,24 @@ include __DIR__ . '/../includes/topbar.php';
                             Keterangan
                         </label>
                         <textarea id="keterangan" name="keterangan" rows="2" placeholder="Contoh: Area Putra & Dapur Bersama" required
-                            class="w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40"></textarea>
+                            class="w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40"><?= e($editLantaiData['keterangan'] ?? '') ?></textarea>
                     </div>
 
                     <div class="flex items-center justify-end gap-3 pt-2">
-                        <button type="reset"
-                            class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
-                            Reset
-                        </button>
+                        <?php if ($editLantaiData): ?>
+                            <a href="<?= e($baseUrl) ?>"
+                                class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Batal
+                            </a>
+                        <?php else: ?>
+                            <button type="reset"
+                                class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Reset
+                            </button>
+                        <?php endif; ?>
                         <button type="submit" name="simpan_lantai"
                             class="rounded-[10px] bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700">
-                            Simpan Lantai
+                            <?= $editLantaiData ? 'Update Lantai' : 'Simpan Lantai' ?>
                         </button>
                     </div>
                 </form>
@@ -191,13 +245,19 @@ include __DIR__ . '/../includes/topbar.php';
                                             <td class="px-5 py-3.5 text-start text-sm font-medium whitespace-nowrap text-gray-800 dark:text-white/90"><?= e($l['no_lantai']) ?></td>
                                             <td class="px-5 py-3.5 text-start text-sm text-gray-500 dark:text-gray-400"><?= e($l['keterangan']) ?></td>
                                             <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                                <form action="" method="POST" onsubmit="return confirm('Hapus data lantai ini?');" class="inline">
-                                                    <input type="hidden" name="id_lantai" value="<?= (int) $l['id_lantai'] ?>">
-                                                    <button type="submit" name="hapus_lantai"
-                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                        Hapus
-                                                    </button>
-                                                </form>
+                                                <div class="flex items-center gap-2">
+                                                    <a href="<?= e($baseUrl) ?>?edit_lantai=<?= (int) $l['id_lantai'] ?>#section-lantai"
+                                                        class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400">
+                                                        Edit
+                                                    </a>
+                                                    <form action="<?= e($baseUrl) ?>" method="POST" onsubmit="return confirm('Hapus data lantai ini?');" class="inline">
+                                                        <input type="hidden" name="id_lantai" value="<?= (int) $l['id_lantai'] ?>">
+                                                        <button type="submit" name="hapus_lantai"
+                                                            class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                            Hapus
+                                                        </button>
+                                                    </form>
+                                                </div>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -217,15 +277,21 @@ include __DIR__ . '/../includes/topbar.php';
     </div>
 
     <!-- BAGIAN 2: FORM & TABEL DATA KAMAR -->
-    <!-- Form Tambah Kamar -->
-    <div class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
+    <!-- Form Tambah / Edit Kamar -->
+    <div id="form-kamar" class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
         <div class="px-6 py-5">
-            <h3 class="text-base font-medium text-gray-800 dark:text-white/90">Form Data Kamar</h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Tambahkan unit kamar beserta harga bulanan dan fasilitas di dalamnya.</p>
+            <h3 class="text-base font-medium text-gray-800 dark:text-white/90">
+                <?= $editKamarData ? 'Edit Data Kamar (' . e($editKamarData['no_kamar']) . ')' : 'Form Data Kamar' ?>
+            </h3>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <?= $editKamarData ? 'Perbarui detail kamar, harga sewa, status, dan fasilitas di dalamnya.' : 'Tambahkan unit kamar beserta harga bulanan dan fasilitas di dalamnya.' ?>
+            </p>
         </div>
 
         <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-            <form action="" method="POST" class="space-y-5">
+            <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-5">
+                <input type="hidden" name="id_kamar_edit" value="<?= (int) ($editKamarData['id_kamar'] ?? 0) ?>">
+
                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     <!-- Pilih Lantai -->
                     <div>
@@ -235,9 +301,10 @@ include __DIR__ . '/../includes/topbar.php';
                         <div class="relative">
                             <select id="id_lantai" name="id_lantai" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="" selected disabled>Pilih Lantai</option>
+                                <option value="" <?= !$editKamarData ? 'selected' : '' ?> disabled>Pilih Lantai</option>
                                 <?php foreach ($daftarLantai as $l): ?>
-                                    <option value="<?= (int) $l['id_lantai'] ?>"><?= e($l['no_lantai']) ?></option>
+                                    <?php $selectedLantai = ((int) ($editKamarData['id_lantai'] ?? 0) === (int) $l['id_lantai']) ? 'selected' : ''; ?>
+                                    <option value="<?= (int) $l['id_lantai'] ?>" <?= $selectedLantai ?>><?= e($l['no_lantai']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
@@ -254,7 +321,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Nomor / Nama Kamar
                         </label>
                         <input type="text" id="no_kamar" name="no_kamar" placeholder="Contoh: Kamar A1" required
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
+                            value="<?= e($editKamarData['no_kamar'] ?? '') ?>" class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
                     <!-- Harga Per Bulan -->
@@ -263,7 +330,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Harga Per Bulan (Rp)
                         </label>
                         <input type="number" id="harga_perbulan" name="harga_perbulan" placeholder="Contoh: 850000" required
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
+                            value="<?= $editKamarData ? (int) $editKamarData['harga_perbulan'] : '' ?>" class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
                     <!-- Harga Per Tahun -->
@@ -272,7 +339,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Harga Per Tahun (Rp)
                         </label>
                         <input type="number" id="harga_pertahun" name="harga_pertahun" placeholder="Contoh: 9500000" required
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
+                            value="<?= $editKamarData ? (int) $editKamarData['harga_pertahun'] : '' ?>" class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
                     <!-- Status Kamar -->
@@ -280,12 +347,13 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="status" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Status Kamar
                         </label>
+                        <?php $currentStatus = $editKamarData['status'] ?? 'tersedia'; ?>
                         <div class="relative">
                             <select id="status" name="status" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="tersedia" selected>Tersedia</option>
-                                <option value="terisi">Terisi</option>
-                                <option value="perbaikan">Perbaikan</option>
+                                <option value="tersedia" <?= $currentStatus === 'tersedia' ? 'selected' : '' ?>>Tersedia</option>
+                                <option value="terisi" <?= $currentStatus === 'terisi' ? 'selected' : '' ?>>Terisi</option>
+                                <option value="perbaikan" <?= $currentStatus === 'perbaikan' ? 'selected' : '' ?>>Perbaikan</option>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -304,13 +372,18 @@ include __DIR__ . '/../includes/topbar.php';
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         <?php if (!empty($fasilitasKamarMaster)): ?>
                             <?php foreach ($fasilitasKamarMaster as $fk): ?>
+                                <?php
+                                $fid       = (int) $fk['id_fasilitas'];
+                                $isChecked = isset($editKamarFasilitas[$fid]);
+                                $jmlValue  = $isChecked ? $editKamarFasilitas[$fid] : 1;
+                                ?>
                                 <div class="flex items-center justify-between rounded-[10px] border border-gray-200 bg-gray-50/50 px-3.5 py-2.5 dark:border-gray-700 dark:bg-gray-900/60">
                                     <label class="flex cursor-pointer items-center gap-2.5 text-sm text-gray-700 dark:text-gray-300">
-                                        <input type="checkbox" name="fasilitas[]" value="<?= (int) $fk['id_fasilitas'] ?>"
+                                        <input type="checkbox" name="fasilitas[]" value="<?= $fid ?>" <?= $isChecked ? 'checked' : '' ?>
                                             class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800" />
                                         <span><?= e($fk['nama_fasilitas']) ?></span>
                                     </label>
-                                    <input type="number" name="jumlah_fasilitas[<?= (int) $fk['id_fasilitas'] ?>]" min="1" value="1" title="Jumlah"
+                                    <input type="number" name="jumlah_fasilitas[<?= $fid ?>]" min="1" value="<?= $jmlValue ?>" title="Jumlah"
                                         class="h-8 w-14 rounded-lg border border-gray-300 bg-white px-2 text-center text-xs text-gray-800 outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white/90" />
                                 </div>
                             <?php endforeach; ?>
@@ -324,13 +397,20 @@ include __DIR__ . '/../includes/topbar.php';
 
                 <!-- Tombol Aksi -->
                 <div class="flex items-center justify-end gap-3 pt-2">
-                    <button type="reset"
-                        class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
-                        Reset
-                    </button>
+                    <?php if ($editKamarData): ?>
+                        <a href="<?= e($baseUrl) ?>"
+                            class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                            Batal
+                        </a>
+                    <?php else: ?>
+                        <button type="reset"
+                            class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                            Reset
+                        </button>
+                    <?php endif; ?>
                     <button type="submit" name="simpan_kamar"
                         class="rounded-[10px] bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700">
-                        Simpan Data Kamar
+                        <?= $editKamarData ? 'Update Data Kamar' : 'Simpan Data Kamar' ?>
                     </button>
                 </div>
             </form>
@@ -422,13 +502,19 @@ include __DIR__ . '/../includes/topbar.php';
                                             </span>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <form action="" method="POST" onsubmit="return confirm('Hapus data kamar ini?');" class="inline">
-                                                <input type="hidden" name="id_kamar" value="<?= (int) $k['id_kamar'] ?>">
-                                                <button type="submit" name="hapus_kamar"
-                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                    Hapus
-                                                </button>
-                                            </form>
+                                            <div class="flex items-center gap-2">
+                                                <a href="<?= e($baseUrl) ?>?edit_kamar=<?= (int) $k['id_kamar'] ?>#form-kamar"
+                                                    class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400">
+                                                    Edit
+                                                </a>
+                                                <form action="<?= e($baseUrl) ?>" method="POST" onsubmit="return confirm('Hapus data kamar ini?');" class="inline">
+                                                    <input type="hidden" name="id_kamar" value="<?= (int) $k['id_kamar'] ?>">
+                                                    <button type="submit" name="hapus_kamar"
+                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                        Hapus
+                                                    </button>
+                                                </form>
+                                            </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

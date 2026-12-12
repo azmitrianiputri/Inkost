@@ -10,69 +10,7 @@ $currentAdminId = (int) ($_SESSION['id_admin'] ?? 1);
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (require_db_for_post()) {
         try {
-            if (isset($_POST['simpan_pembayaran'])) {
-                $idTagihan    = (int) ($_POST['id_tagihan'] ?? 0);
-                $tanggalBayar = trim($_POST['tanggal_bayar'] ?? '');
-                $jumlahBayar  = (float) ($_POST['jumlah_bayar'] ?? 0);
-                $metodeBayar  = trim($_POST['metode_bayar'] ?? 'transfer');
-                $statusVerif  = trim($_POST['status_verifikasi'] ?? 'Menunggu Verifikasi');
-                $buktiPath    = null;
-
-                if (!empty($_FILES['bukti_bayar']['name']) && $_FILES['bukti_bayar']['error'] === UPLOAD_ERR_OK) {
-                    $ext = strtolower(pathinfo($_FILES['bukti_bayar']['name'], PATHINFO_EXTENSION));
-                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true)) {
-                        set_flash('error', 'Format file bukti harus JPG, PNG, atau PDF.');
-                        redirect_self();
-                    }
-                    $uploadDir = __DIR__ . '/../uploads/bukti';
-                    if (!is_dir($uploadDir)) {
-                        mkdir($uploadDir, 0755, true);
-                    }
-                    $fileName = 'bukti_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-                    if (move_uploaded_file($_FILES['bukti_bayar']['tmp_name'], $uploadDir . '/' . $fileName)) {
-                        $buktiPath = 'uploads/bukti/' . $fileName;
-                    }
-                }
-
-                if ($idTagihan <= 0 || $tanggalBayar === '' || $jumlahBayar <= 0) {
-                    set_flash('error', 'Pilih tagihan, tanggal bayar, dan jumlah bayar dengan benar.');
-                } else {
-                    $tanggalFull = strlen($tanggalBayar) === 10 ? $tanggalBayar . ' ' . date('H:i:s') : $tanggalBayar;
-                    $adminIdInsert = ($statusVerif === 'Terverifikasi') ? $currentAdminId : null;
-
-                    db()->beginTransaction();
-                    $stmt = db()->prepare(
-                        'INSERT INTO pembayaran (id_tagihan, id_admin, tanggal_bayar, jumlah_bayar, metode_bayar, bukti_bayar)
-                         VALUES (?, ?, ?, ?, ?, ?)'
-                    );
-                    $stmt->execute([$idTagihan, $adminIdInsert, $tanggalFull, $jumlahBayar, $metodeBayar, $buktiPath]);
-                    $newPembayaranId = (int) db()->lastInsertId();
-
-                    if ($statusVerif === 'Terverifikasi') {
-                        $tagRow = db_fetch_one('SELECT nominal_tagihan, total_bayar, keterangan_tagihan FROM tagihan WHERE id_tagihan = ? LIMIT 1', [$idTagihan]);
-                        if ($tagRow) {
-                            $newTotal  = (float) $tagRow['total_bayar'] + $jumlahBayar;
-                            $newStatus = $newTotal >= (float) $tagRow['nominal_tagihan'] ? 'lunas' : 'cicil';
-                            $stmtTag   = db()->prepare('UPDATE tagihan SET total_bayar = ?, status_tagihan = ? WHERE id_tagihan = ?');
-                            $stmtTag->execute([$newTotal, $newStatus, $idTagihan]);
-
-                            $kodeDebit = ($metodeBayar === 'tunai') ? '111' : '112';
-                            buat_jurnal_otomatis(
-                                substr($tanggalFull, 0, 10),
-                                'Pembayaran (' . strtoupper($metodeBayar) . ') - ' . ($tagRow['keterangan_tagihan'] ?? 'Tagihan #' . $idTagihan),
-                                [
-                                    ['kode' => $kodeDebit, 'debit' => $jumlahBayar, 'kredit' => 0],
-                                    ['kode' => '113', 'debit' => 0, 'kredit' => $jumlahBayar],
-                                ],
-                                $idTagihan,
-                                $newPembayaranId
-                            );
-                        }
-                    }
-                    db()->commit();
-                    set_flash('success', 'Data pembayaran berhasil disimpan.');
-                }
-            } elseif (isset($_POST['verifikasi_pembayaran'])) {
+            if (isset($_POST['verifikasi_pembayaran'])) {
                 $idPembayaran = (int) ($_POST['id_pembayaran'] ?? 0);
                 $aksi         = trim($_POST['aksi_status'] ?? '');
 
@@ -124,17 +62,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     redirect_self();
 }
-
-$daftarTagihanBelumLunas = db_fetch_all(
-    "SELECT t.id_tagihan, (t.nominal_tagihan - COALESCE(t.total_bayar, 0)) AS sisa_tagihan,
-            t.nominal_tagihan, t.keterangan_tagihan, p.nama AS nama_penyewa, k.no_kamar
-     FROM tagihan t
-     LEFT JOIN sewa s ON s.id_sewa = t.id_sewa
-     LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
-     LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
-     WHERE t.status_tagihan != 'lunas'
-     ORDER BY t.id_tagihan DESC"
-);
 
 $daftarPembayaran = db_fetch_all(
     'SELECT pb.id_pembayaran, pb.id_tagihan, pb.id_admin, pb.tanggal_bayar, pb.jumlah_bayar, pb.metode_bayar, pb.bukti_bayar,
@@ -201,120 +128,6 @@ include __DIR__ . '/../includes/topbar.php';
                     Tercatat
                 </span>
             </div>
-        </div>
-    </div>
-
-    <!-- Form Input Pembayaran -->
-    <div class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
-        <div class="px-6 py-5">
-            <h3 class="text-base font-medium text-gray-800 dark:text-white/90">Form Catat Pembayaran</h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Catat pembayaran masuk atau unggah bukti transfer penyewa ke database.</p>
-        </div>
-
-        <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-            <form action="" method="POST" enctype="multipart/form-data" class="space-y-5">
-                <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    <!-- Pilih Tagihan -->
-                    <div>
-                        <label for="id_tagihan_bayar" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
-                            Tagihan Penyewa
-                        </label>
-                        <div class="relative">
-                            <select id="id_tagihan_bayar" name="id_tagihan" required
-                                class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="" selected disabled>Pilih Tagihan</option>
-                                <?php foreach ($daftarTagihanBelumLunas as $tb): ?>
-                                    <option value="<?= (int) $tb['id_tagihan'] ?>" data-nominal="<?= (int) max(0, $tb['sisa_tagihan']) ?>">
-                                        <?= e($tb['nama_penyewa'] ?? '-') ?> (<?= e($tb['no_kamar'] ?? '-') ?>) - Sisa <?= format_rupiah(max(0, $tb['sisa_tagihan'])) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                            <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
-                                <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- Tanggal Bayar -->
-                    <div>
-                        <label for="tanggal_bayar" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
-                            Tanggal Bayar
-                        </label>
-                        <input type="date" id="tanggal_bayar" name="tanggal_bayar" value="<?= date('Y-m-d') ?>" required
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40" />
-                    </div>
-
-                    <!-- Jumlah Bayar -->
-                    <div>
-                        <label for="jumlah_bayar" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
-                            Jumlah Bayar (Rp)
-                        </label>
-                        <input type="number" id="jumlah_bayar" name="jumlah_bayar" min="1" placeholder="Otomatis terisi / dapat diubah" required
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
-                    </div>
-
-                    <!-- Metode -->
-                    <div>
-                        <label for="metode_bayar" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
-                            Metode Pembayaran
-                        </label>
-                        <div class="relative">
-                            <select id="metode_bayar" name="metode_bayar" required
-                                class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="transfer">Transfer Bank</option>
-                                <option value="qris">QRIS</option>
-                                <option value="tunai">Tunai</option>
-                            </select>
-                            <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
-                                <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- Status Verifikasi -->
-                    <div>
-                        <label for="status_verifikasi" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
-                            Status Verifikasi
-                        </label>
-                        <div class="relative">
-                            <select id="status_verifikasi" name="status_verifikasi" required
-                                class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="Terverifikasi">Terverifikasi (Langsung Catat Lunas/Cicil)</option>
-                                <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-                            </select>
-                            <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
-                                <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- Bukti Bayar -->
-                    <div>
-                        <label for="bukti_bayar" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
-                            Bukti Bayar (JPG / PNG / PDF)
-                        </label>
-                        <input type="file" id="bukti_bayar" name="bukti_bayar" accept=".jpg,.jpeg,.png,.pdf"
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1 file:text-xs file:font-medium file:text-blue-600 hover:file:bg-blue-100 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:file:bg-blue-500/15 dark:file:text-blue-400" />
-                    </div>
-                </div>
-
-                <div class="flex items-center justify-end gap-3 pt-2">
-                    <button type="reset"
-                        class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
-                        Reset
-                    </button>
-                    <button type="submit" name="simpan_pembayaran"
-                        class="rounded-[10px] bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700">
-                        Simpan Pembayaran
-                    </button>
-                </div>
-            </form>
         </div>
     </div>
 
@@ -548,19 +361,6 @@ include __DIR__ . '/../includes/topbar.php';
 </main>
 
 <script>
-    // Otomatis isi jumlah bayar saat pilih tagihan
-    const selectTagihanBayar = document.getElementById('id_tagihan_bayar');
-    const inputJumlahBayar = document.getElementById('jumlah_bayar');
-    if (selectTagihanBayar && inputJumlahBayar) {
-        selectTagihanBayar.addEventListener('change', function() {
-            const opt = this.options[this.selectedIndex];
-            const nom = opt.getAttribute('data-nominal');
-            if (nom) {
-                inputJumlahBayar.value = nom;
-            }
-        });
-    }
-
     // Filter Status & Search Tabel
     const filterStatus = document.getElementById('filterStatus');
     const searchPembayaran = document.getElementById('searchPembayaran');

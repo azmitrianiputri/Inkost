@@ -115,7 +115,7 @@ include __DIR__ . '/../includes/topbar.php';
                     </div>
                     <div>
                         <label for="password" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">Password</label>
-                        <input type="password" id="password" name="password" placeholder="Minimal 6 karakter" required
+                        <input type="password" id="password" name="password" minlength="6" placeholder="Minimal 6 karakter" required
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40">
                     </div>
                 </div>

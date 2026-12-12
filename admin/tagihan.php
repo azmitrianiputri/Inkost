@@ -9,6 +9,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (require_db_for_post()) {
         try {
             if (isset($_POST['simpan_tagihan'])) {
+                $idTagihanEdit     = (int) ($_POST['id_tagihan_edit'] ?? 0);
                 $idSewa            = (int) ($_POST['id_sewa'] ?? 0);
                 $nominalTagihan    = (float) ($_POST['nominal_tagihan'] ?? 0);
                 $jatuhTempo        = trim($_POST['jatuh_tempo'] ?? '');
@@ -18,7 +19,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
                 if ($idSewa <= 0 || $nominalTagihan <= 0 || $jatuhTempo === '' || $keteranganTagihan === '') {
                     set_flash('error', 'Lengkapi semua data tagihan dengan benar.');
+                } elseif ($idTagihanEdit > 0) {
+                    $existingTagihan = db_fetch_one('SELECT total_bayar FROM tagihan WHERE id_tagihan = ? LIMIT 1', [$idTagihanEdit]);
+                    if ($existingTagihan) {
+                        $totalBayar = (float) $existingTagihan['total_bayar'];
+                        if ($statusTagihan === 'lunas') {
+                            $totalBayar = $nominalTagihan;
+                        } elseif ($statusTagihan === 'belum_lunas') {
+                            $totalBayar = 0;
+                        } elseif ($totalBayar > $nominalTagihan) {
+                            $totalBayar = $nominalTagihan;
+                        }
+
+                        $stmt = db()->prepare(
+                            'UPDATE tagihan
+                             SET id_sewa = ?, nominal_tagihan = ?, total_bayar = ?, jatuh_tempo = ?, keterangan_tagihan = ?, status_tagihan = ?
+                             WHERE id_tagihan = ?'
+                        );
+                        $stmt->execute([$idSewa, $nominalTagihan, $totalBayar, $jatuhTempo, $keteranganTagihan, $statusTagihan, $idTagihanEdit]);
+                        set_flash('success', 'Data tagihan berhasil diperbarui.');
+                    }
                 } else {
+                    $totalBayar = $statusTagihan === 'lunas' ? $nominalTagihan : 0;
                     db()->beginTransaction();
                     $stmt = db()->prepare(
                         'INSERT INTO tagihan (id_sewa, nominal_tagihan, total_bayar, jatuh_tempo, keterangan_tagihan, status_tagihan)
@@ -57,6 +79,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     redirect_self();
 }
 
+$editTagihanData = null;
+if (!empty($_GET['edit_tagihan'])) {
+    $stmtEdit = db()->prepare(
+        'SELECT id_tagihan, id_sewa, nominal_tagihan, total_bayar, jatuh_tempo, keterangan_tagihan, status_tagihan
+         FROM tagihan
+         WHERE id_tagihan = ?'
+    );
+    $stmtEdit->execute([(int) $_GET['edit_tagihan']]);
+    $editTagihanData = $stmtEdit->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+$baseUrl = strtok($_SERVER['REQUEST_URI'], '?');
+
 $daftarSewaAktif = db_fetch_all(
     "SELECT s.id_sewa, s.harga_sewa, p.nama AS nama_penyewa, k.no_kamar
      FROM sewa s
@@ -65,6 +100,29 @@ $daftarSewaAktif = db_fetch_all(
      WHERE s.status_sewa = 'aktif'
      ORDER BY s.id_sewa DESC"
 );
+
+if ($editTagihanData) {
+    $sewaAdaDiList = false;
+    foreach ($daftarSewaAktif as $sa) {
+        if ((int) $sa['id_sewa'] === (int) $editTagihanData['id_sewa']) {
+            $sewaAdaDiList = true;
+            break;
+        }
+    }
+    if (!$sewaAdaDiList) {
+        $sewaLama = db_fetch_one(
+            'SELECT s.id_sewa, s.harga_sewa, p.nama AS nama_penyewa, k.no_kamar
+             FROM sewa s
+             LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
+             LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
+             WHERE s.id_sewa = ? LIMIT 1',
+            [(int) $editTagihanData['id_sewa']]
+        );
+        if ($sewaLama) {
+            array_unshift($daftarSewaAktif, $sewaLama);
+        }
+    }
+}
 
 $daftarTagihan = db_fetch_all(
     'SELECT t.id_tagihan, t.nominal_tagihan, t.total_bayar, t.jatuh_tempo, t.keterangan_tagihan, t.status_tagihan,
@@ -84,15 +142,20 @@ include __DIR__ . '/../includes/topbar.php';
 
 <!-- MAIN CONTENT -->
 <main>
-    <!-- Form Tambah Tagihan -->
-    <div class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
+    <!-- Form Tambah / Edit Tagihan -->
+    <div id="form-tagihan" class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
         <div class="px-6 py-5">
-            <h3 class="text-base font-medium text-gray-800 dark:text-white/90">Form Data Tagihan</h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Buat tagihan sewa kamar berdasarkan kontrak sewa aktif.</p>
+            <h3 class="text-base font-medium text-gray-800 dark:text-white/90">
+                <?= $editTagihanData ? 'Edit Data Tagihan' : 'Form Data Tagihan' ?>
+            </h3>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <?= $editTagihanData ? 'Perbarui informasi tagihan sewa kamar yang dipilih.' : 'Buat tagihan sewa kamar berdasarkan kontrak sewa aktif.' ?>
+            </p>
         </div>
 
         <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-            <form action="" method="POST" class="space-y-5">
+            <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-5">
+                <input type="hidden" name="id_tagihan_edit" value="<?= (int) ($editTagihanData['id_tagihan'] ?? 0) ?>">
                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     <!-- Pilih Kontrak Sewa -->
                     <div class="sm:col-span-2 lg:col-span-1">
@@ -102,9 +165,10 @@ include __DIR__ . '/../includes/topbar.php';
                         <div class="relative">
                             <select id="id_sewa" name="id_sewa" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="" selected disabled>Pilih Kontrak Sewa</option>
+                                <option value="" <?= !$editTagihanData ? 'selected' : '' ?> disabled>Pilih Kontrak Sewa</option>
                                 <?php foreach ($daftarSewaAktif as $sa): ?>
-                                    <option value="<?= (int) $sa['id_sewa'] ?>" data-nominal="<?= (int) $sa['harga_sewa'] ?>">
+                                    <?php $selectedSewa = ((int) ($editTagihanData['id_sewa'] ?? 0) === (int) $sa['id_sewa']) ? 'selected' : ''; ?>
+                                    <option value="<?= (int) $sa['id_sewa'] ?>" data-nominal="<?= (int) $sa['harga_sewa'] ?>" <?= $selectedSewa ?>>
                                         Sewa #<?= (int) $sa['id_sewa'] ?> - <?= e($sa['nama_penyewa'] ?? '-') ?> (<?= e($sa['no_kamar'] ?? '-') ?>)
                                     </option>
                                 <?php endforeach; ?>
@@ -123,6 +187,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Nominal Tagihan (Rp)
                         </label>
                         <input type="number" id="nominal_tagihan" name="nominal_tagihan" placeholder="Otomatis terisi / dapat diubah" required
+                            value="<?= $editTagihanData ? (int) $editTagihanData['nominal_tagihan'] : '' ?>"
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -132,6 +197,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Tanggal Jatuh Tempo
                         </label>
                         <input type="date" id="jatuh_tempo" name="jatuh_tempo" required
+                            value="<?= e($editTagihanData['jatuh_tempo'] ?? '') ?>"
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -141,6 +207,7 @@ include __DIR__ . '/../includes/topbar.php';
                             Keterangan Tagihan
                         </label>
                         <input type="text" id="keterangan_tagihan" name="keterangan_tagihan" placeholder="Contoh: Tagihan Sewa Bulan Desember 2026" required
+                            value="<?= e($editTagihanData['keterangan_tagihan'] ?? '') ?>"
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -149,13 +216,14 @@ include __DIR__ . '/../includes/topbar.php';
                         <label for="status_tagihan" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Status Tagihan
                         </label>
+                        <?php $currentStatus = $editTagihanData['status_tagihan'] ?? ''; ?>
                         <div class="relative">
                             <select id="status_tagihan" name="status_tagihan" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="" selected disabled>Pilih Status Tagihan</option>
-                                <option value="belum_lunas">Belum Lunas</option>
-                                <option value="cicil">Cicil</option>
-                                <option value="lunas">Lunas</option>
+                                <option value="" <?= $currentStatus === '' ? 'selected' : '' ?> disabled>Pilih Status Tagihan</option>
+                                <option value="belum_lunas" <?= $currentStatus === 'belum_lunas' ? 'selected' : '' ?>>Belum Lunas</option>
+                                <option value="cicil" <?= $currentStatus === 'cicil' ? 'selected' : '' ?>>Cicil</option>
+                                <option value="lunas" <?= $currentStatus === 'lunas' ? 'selected' : '' ?>>Lunas</option>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -168,13 +236,20 @@ include __DIR__ . '/../includes/topbar.php';
 
                 <!-- Tombol Aksi -->
                 <div class="flex items-center justify-end gap-3 pt-2">
-                    <button type="reset"
-                        class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
-                        Reset
-                    </button>
+                    <?php if ($editTagihanData): ?>
+                        <a href="<?= e($baseUrl) ?>"
+                            class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                            Batal
+                        </a>
+                    <?php else: ?>
+                        <button type="reset"
+                            class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                            Reset
+                        </button>
+                    <?php endif; ?>
                     <button type="submit" name="simpan_tagihan"
                         class="rounded-[10px] bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700">
-                        Simpan Tagihan
+                        <?= $editTagihanData ? 'Update Tagihan' : 'Simpan Tagihan' ?>
                     </button>
                 </div>
             </form>
@@ -272,13 +347,19 @@ include __DIR__ . '/../includes/topbar.php';
                                             </span>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <form action="" method="POST" onsubmit="return confirm('Hapus tagihan ini?');" class="inline">
-                                                <input type="hidden" name="id_tagihan" value="<?= (int) $t['id_tagihan'] ?>">
-                                                <button type="submit" name="hapus_tagihan"
-                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                    Hapus
-                                                </button>
-                                            </form>
+                                            <div class="flex items-center gap-2">
+                                                <a href="<?= e($baseUrl) ?>?edit_tagihan=<?= (int) $t['id_tagihan'] ?>#form-tagihan"
+                                                    class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400">
+                                                    Edit
+                                                </a>
+                                                <form action="<?= e($baseUrl) ?>" method="POST" onsubmit="return confirm('Hapus tagihan ini?');" class="inline">
+                                                    <input type="hidden" name="id_tagihan" value="<?= (int) $t['id_tagihan'] ?>">
+                                                    <button type="submit" name="hapus_tagihan"
+                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                        Hapus
+                                                    </button>
+                                                </form>
+                                            </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

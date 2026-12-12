@@ -45,8 +45,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
             if ($username === '' || $email === '' || $nama === '') {
                 set_flash('error', 'Username, email, dan nama lengkap wajib diisi.');
-            } elseif ($password !== '' && strlen($password) < 6) {
-                set_flash('error', 'Password baru minimal 6 karakter.');
+            } elseif (strlen($password) < 6) {
+                set_flash('error', 'Password baru wajib diisi minimal 6 karakter.');
             } elseif ($nik !== '' && !preg_match('/^[0-9]{16}$/', $nik)) {
                 set_flash('error', 'NIK harus berupa 16 digit angka.');
             } elseif ($noTelp !== '' && !preg_match('/^[0-9]{10,15}$/', $noTelp)) {

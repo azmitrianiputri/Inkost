@@ -9,11 +9,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (require_db_for_post()) {
         try {
             if (isset($_POST['simpan_fasilitas'])) {
+                $idFasilitasEdit = (int) ($_POST['id_fasilitas_edit'] ?? 0);
                 $namaFasilitas = trim($_POST['nama_fasilitas'] ?? '');
                 $kategori      = trim($_POST['kategori'] ?? '');
 
                 if ($namaFasilitas === '' || $kategori === '') {
                     set_flash('error', 'Nama fasilitas dan kategori wajib diisi.');
+                } elseif ($idFasilitasEdit > 0) {
+                    $stmt = db()->prepare('UPDATE fasilitas SET nama_fasilitas = ?, kategori = ? WHERE id_fasilitas = ?');
+                    $stmt->execute([$namaFasilitas, $kategori, $idFasilitasEdit]);
+                    set_flash('success', 'Master fasilitas berhasil diperbarui.');
                 } else {
                     $stmt = db()->prepare('INSERT INTO fasilitas (nama_fasilitas, kategori) VALUES (?, ?)');
                     $stmt->execute([$namaFasilitas, $kategori]);
@@ -27,12 +32,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     set_flash('success', 'Master fasilitas berhasil dihapus.');
                 }
             } elseif (isset($_POST['simpan_fasilitas_lantai'])) {
+                $idFasilitasLantaiEdit = (int) ($_POST['id_fasilitas_lantai_edit'] ?? 0);
                 $idLantai    = (int) ($_POST['id_lantai'] ?? 0);
                 $idFasilitas = (int) ($_POST['id_fasilitas'] ?? 0);
                 $jumlah      = max(1, (int) ($_POST['jumlah'] ?? 1));
 
                 if ($idLantai <= 0 || $idFasilitas <= 0) {
                     set_flash('error', 'Pilih lantai dan fasilitas terlebih dahulu.');
+                } elseif ($idFasilitasLantaiEdit > 0) {
+                    $stmt = db()->prepare('UPDATE detail_fasilitas_lantai SET id_lantai = ?, id_fasilitas = ?, jumlah_fasilitas = ? WHERE id_fasilitas_lantai = ?');
+                    $stmt->execute([$idLantai, $idFasilitas, $jumlah, $idFasilitasLantaiEdit]);
+                    set_flash('success', 'Fasilitas lantai berhasil diperbarui.');
                 } else {
                     $stmt = db()->prepare('INSERT INTO detail_fasilitas_lantai (id_lantai, id_fasilitas, jumlah_fasilitas) VALUES (?, ?, ?)');
                     $stmt->execute([$idLantai, $idFasilitas, $jumlah]);
@@ -52,6 +62,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     redirect_self();
 }
+
+$editFasilitasData = null;
+if (!empty($_GET['edit_fasilitas'])) {
+    $stmtEditFas = db()->prepare('SELECT id_fasilitas, nama_fasilitas, kategori FROM fasilitas WHERE id_fasilitas = ?');
+    $stmtEditFas->execute([(int) $_GET['edit_fasilitas']]);
+    $editFasilitasData = $stmtEditFas->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+$editFasilitasLantaiData = null;
+if (!empty($_GET['edit_fasilitas_lantai'])) {
+    $stmtEditFasLantai = db()->prepare('SELECT id_fasilitas_lantai, id_lantai, id_fasilitas, jumlah_fasilitas FROM detail_fasilitas_lantai WHERE id_fasilitas_lantai = ?');
+    $stmtEditFasLantai->execute([(int) $_GET['edit_fasilitas_lantai']]);
+    $editFasilitasLantaiData = $stmtEditFasLantai->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+$baseUrl = strtok($_SERVER['REQUEST_URI'], '?');
 
 $daftarFasilitas       = db_fetch_all('SELECT id_fasilitas, nama_fasilitas, kategori FROM fasilitas ORDER BY id_fasilitas DESC');
 $daftarLantai          = db_fetch_all('SELECT id_lantai, no_lantai FROM lantai ORDER BY id_lantai ASC');
@@ -73,32 +99,38 @@ include __DIR__ . '/../includes/topbar.php';
 <!-- MAIN CONTENT -->
 <main>
     <!-- BAGIAN 1: FORM & TABEL MASTER JENIS FASILITAS -->
-    <div class="m-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+    <div id="section-master-fasilitas" class="m-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
         <!-- Form Tambah Master Fasilitas -->
         <div class="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3 lg:col-span-5">
             <div class="px-6 py-5">
-                <h3 class="text-base font-medium text-gray-800 dark:text-white/90">Form Master Fasilitas</h3>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Tambahkan jenis fasilitas untuk kamar maupun area lantai.</p>
+                <h3 class="text-base font-medium text-gray-800 dark:text-white/90">
+                    <?= $editFasilitasData ? 'Edit Master Fasilitas' : 'Form Master Fasilitas' ?>
+                </h3>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    <?= $editFasilitasData ? 'Perbarui nama dan kategori fasilitas yang dipilih.' : 'Tambahkan jenis fasilitas untuk kamar maupun area lantai.' ?>
+                </p>
             </div>
 
             <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-                <form action="" method="POST" class="space-y-4">
+                <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-4">
+                    <input type="hidden" name="id_fasilitas_edit" value="<?= (int) ($editFasilitasData['id_fasilitas'] ?? 0) ?>">
                     <div>
                         <label for="nama_fasilitas" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Nama Fasilitas
                         </label>
                         <input type="text" id="nama_fasilitas" name="nama_fasilitas" placeholder="Contoh: AC / Kasur / Dapur Bersama" required
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
+                            value="<?= e($editFasilitasData['nama_fasilitas'] ?? '') ?>" class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
                     <div>
                         <label for="kategori" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Kategori Fasilitas
                         </label>
+                        <?php $currentKategori = $editFasilitasData['kategori'] ?? ''; ?>
                         <div class="relative">
                             <select id="kategori" name="kategori" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="" selected disabled>Pilih Kategori</option>
+                                <option value="" <?= $currentKategori === '' ? 'selected' : '' ?> selected disabled>Pilih Kategori</option>
                                 <option value="kamar">Fasilitas Kamar</option>
                                 <option value="umum/lantai">Fasilitas Umum/Lantai</option>
                             </select>
@@ -111,13 +143,20 @@ include __DIR__ . '/../includes/topbar.php';
                     </div>
 
                     <div class="flex items-center justify-end gap-3 pt-2">
-                        <button type="reset"
-                            class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
-                            Reset
-                        </button>
+                        <?php if ($editFasilitasData): ?>
+                            <a href="<?= e($baseUrl) ?>"
+                                class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Batal
+                            </a>
+                        <?php else: ?>
+                            <button type="reset"
+                                class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Reset
+                            </button>
+                        <?php endif; ?>
                         <button type="submit" name="simpan_fasilitas"
                             class="rounded-[10px] bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700">
-                            Simpan Fasilitas
+                            <?= $editFasilitasData ? 'Update Fasilitas' : 'Simpan Fasilitas' ?>
                         </button>
                     </div>
                 </form>
@@ -169,13 +208,19 @@ include __DIR__ . '/../includes/topbar.php';
                                                 <?php endif; ?>
                                             </td>
                                             <td class="px-5 py-3.5 text-start text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                                                <form action="" method="POST" onsubmit="return confirm('Hapus fasilitas ini?');" class="inline">
-                                                    <input type="hidden" name="id_fasilitas" value="<?= (int) $f['id_fasilitas'] ?>">
-                                                    <button type="submit" name="hapus_fasilitas"
-                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                        Hapus
-                                                    </button>
-                                                </form>
+                                                <div class="flex items-center gap-2">
+                                                    <a href="<?= e($baseUrl) ?>?edit_fasilitas=<?= (int) $f['id_fasilitas'] ?>#section-master-fasilitas"
+                                                        class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400">
+                                                        Edit
+                                                    </a>
+                                                    <form action="<?= e($baseUrl) ?>" method="POST" onsubmit="return confirm('Hapus fasilitas ini?');" class="inline">
+                                                        <input type="hidden" name="id_fasilitas" value="<?= (int) $f['id_fasilitas'] ?>">
+                                                        <button type="submit" name="hapus_fasilitas"
+                                                            class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                            Hapus
+                                                        </button>
+                                                    </form>
+                                                </div>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -196,14 +241,18 @@ include __DIR__ . '/../includes/topbar.php';
 
     <!-- BAGIAN 2: FORM & TABEL FASILITAS PER LANTAI (FASILITAS UMUM) -->
     <!-- Form Tambah Fasilitas Lantai -->
-    <div class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
+    <div id="form-fasilitas-lantai" class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
         <div class="px-6 py-5">
-            <h3 class="text-base font-medium text-gray-800 dark:text-white/90">Form Fasilitas Bersama (Per Lantai)</h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Atur penempatan fasilitas umum beserta jumlah dan kondisinya di setiap lantai.</p>
+            <h3 class="text-base font-medium text-gray-800 dark:text-white/90">
+                <?= $editFasilitasLantaiData ? 'Edit Fasilitas Bersama (Per Lantai)' : 'Form Fasilitas Bersama (Per Lantai)' ?>
+            </h3>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <?= $editFasilitasLantaiData ? 'Perbarui penempatan atau jumlah unit fasilitas bersama di lantai.' : 'Atur penempatan fasilitas umum beserta jumlah dan kondisinya di setiap lantai.' ?>
+            </p>
         </div>
 
         <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-            <form action="" method="POST" class="space-y-5">
+            <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-5">
                 <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     <!-- Pilih Lantai -->
                     <div>
@@ -213,9 +262,10 @@ include __DIR__ . '/../includes/topbar.php';
                         <div class="relative">
                             <select id="id_lantai" name="id_lantai" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="" selected disabled>Pilih Lantai</option>
+                                <option value="" <?= !$editFasilitasLantaiData ? 'selected' : '' ?> disabled>Pilih Lantai</option>
                                 <?php foreach ($daftarLantai as $l): ?>
-                                    <option value="<?= (int) $l['id_lantai'] ?>"><?= e($l['no_lantai']) ?></option>
+                                    <?php $selectedLantai = ((int) ($editFasilitasLantaiData['id_lantai'] ?? 0) === (int) $l['id_lantai']) ? 'selected' : ''; ?>
+                                    <option value="<?= (int) $l['id_lantai'] ?>" <?= $selectedLantai ?>><?= e($l['no_lantai']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
@@ -234,9 +284,10 @@ include __DIR__ . '/../includes/topbar.php';
                         <div class="relative">
                             <select id="id_fasilitas" name="id_fasilitas" required
                                 class="h-11 w-full appearance-none rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 pr-10 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-500/40">
-                                <option value="" selected disabled>Pilih Fasilitas</option>
+                                <option value="" <?= !$editFasilitasLantaiData ? 'selected' : '' ?> disabled>Pilih Fasilitas</option>
                                 <?php foreach ($fasilitasLantaiMaster as $fl): ?>
-                                    <option value="<?= (int) $fl['id_fasilitas'] ?>"><?= e($fl['nama_fasilitas']) ?></option>
+                                    <?php $selectedFasilitas = ((int) ($editFasilitasLantaiData['id_fasilitas'] ?? 0) === (int) $fl['id_fasilitas']) ? 'selected' : ''; ?>
+                                    <option value="<?= (int) $fl['id_fasilitas'] ?>" <?= $selectedFasilitas ?>><?= e($fl['nama_fasilitas']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                             <span class="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 dark:text-gray-400">
@@ -253,19 +304,26 @@ include __DIR__ . '/../includes/topbar.php';
                             Jumlah Unit
                         </label>
                         <input type="number" id="jumlah" name="jumlah" min="1" value="1" required
-                            class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
+                            value="<?= $editFasilitasLantaiData ? (int) $editFasilitasLantaiData['jumlah_fasilitas'] : 1 ?>" class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
                 </div>
 
                 <!-- Tombol Aksi -->
                 <div class="flex items-center justify-end gap-3 pt-2">
-                    <button type="reset"
-                        class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
-                        Reset
-                    </button>
+                    <?php if ($editFasilitasLantaiData): ?>
+                        <a href="<?= e($baseUrl) ?>"
+                            class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                            Batal
+                        </a>
+                    <?php else: ?>
+                        <button type="reset"
+                            class="rounded-[10px] border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                            Reset
+                        </button>
+                    <?php endif; ?>
                     <button type="submit" name="simpan_fasilitas_lantai"
                         class="rounded-[10px] bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700">
-                        Simpan Fasilitas Lantai
+                        <?= $editFasilitasLantaiData ? 'Update Fasilitas Lantai' : 'Simpan Fasilitas Lantai' ?>
                     </button>
                 </div>
             </form>
@@ -319,13 +377,19 @@ include __DIR__ . '/../includes/topbar.php';
                                             <?= (int) $dfl['jumlah_fasilitas'] ?> Unit
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <form action="" method="POST" onsubmit="return confirm('Hapus fasilitas lantai ini?');" class="inline">
-                                                <input type="hidden" name="id_fasilitas_lantai" value="<?= (int) $dfl['id_fasilitas_lantai'] ?>">
-                                                <button type="submit" name="hapus_fasilitas_lantai"
-                                                    class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                    Hapus
-                                                </button>
-                                            </form>
+                                            <div class="flex items-center gap-2">
+                                                <a href="<?= e($baseUrl) ?>?edit_fasilitas_lantai=<?= (int) $dfl['id_fasilitas_lantai'] ?>#form-fasilitas-lantai"
+                                                    class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400">
+                                                    Edit
+                                                </a>
+                                                <form action="<?= e($baseUrl) ?>" method="POST" onsubmit="return confirm('Hapus fasilitas lantai ini?');" class="inline">
+                                                    <input type="hidden" name="id_fasilitas_lantai" value="<?= (int) $dfl['id_fasilitas_lantai'] ?>">
+                                                    <button type="submit" name="hapus_fasilitas_lantai"
+                                                        class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                        Hapus
+                                                    </button>
+                                                </form>
+                                            </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

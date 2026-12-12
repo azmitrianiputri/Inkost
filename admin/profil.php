@@ -53,26 +53,56 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     }
                 }
             } elseif (isset($_POST['tambah_admin'])) {
-                $nama     = trim($_POST['nama'] ?? '');
-                $username = trim($_POST['username'] ?? '');
-                $noHp     = trim($_POST['no_hp'] ?? '');
-                $email    = trim($_POST['email'] ?? '');
-                $password = $_POST['password'] ?? '';
-                $alamat   = trim($_POST['alamat'] ?? '');
+                $idUserEdit = (int) ($_POST['id_user_edit'] ?? 0);
+                $nama       = trim($_POST['nama'] ?? '');
+                $username   = trim($_POST['username'] ?? '');
+                $noHp       = trim($_POST['no_hp'] ?? '');
+                $email      = trim($_POST['email'] ?? '');
+                $password   = $_POST['password'] ?? '';
+                $alamat     = trim($_POST['alamat'] ?? '');
 
-                if ($nama === '' || $username === '' || $email === '' || strlen($password) < 6) {
-                    set_flash('error', 'Lengkapi semua field dan pastikan password minimal 6 karakter.');
+                if ($idUserEdit > 0) {
+                    if ($nama === '' || $username === '' || $email === '') {
+                        set_flash('error', 'Nama, username, dan email wajib diisi.');
+                    } elseif ($password !== '' && strlen($password) < 6) {
+                        set_flash('error', 'Password baru minimal 6 karakter.');
+                    } else {
+                        db()->beginTransaction();
+                        if ($password !== '') {
+                            $stmtUser = db()->prepare('UPDATE user SET username = ?, email = ?, password = ? WHERE id_user = ? AND role = ?');
+                            $stmtUser->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), $idUserEdit, 'admin']);
+                        } else {
+                            $stmtUser = db()->prepare('UPDATE user SET username = ?, email = ? WHERE id_user = ? AND role = ?');
+                            $stmtUser->execute([$username, $email, $idUserEdit, 'admin']);
+                        }
+
+                        $stmtAdmin = db()->prepare('UPDATE admin SET nama = ?, no_telp = ?, alamat = ? WHERE id_user = ?');
+                        $stmtAdmin->execute([$nama, $noHp, $alamat, $idUserEdit]);
+                        db()->commit();
+
+                        if ($idUserEdit === $currentUserId) {
+                            $_SESSION['nama']     = $nama;
+                            $_SESSION['username'] = $username;
+                            $_SESSION['email']    = $email;
+                        }
+
+                        set_flash('success', 'Data akun admin berhasil diperbarui.');
+                    }
                 } else {
-                    db()->beginTransaction();
-                    $stmtUser = db()->prepare('INSERT INTO user (username, email, password, role) VALUES (?, ?, ?, ?)');
-                    $stmtUser->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), 'admin']);
-                    $newUserId = (int) db()->lastInsertId();
+                    if ($nama === '' || $username === '' || $email === '' || strlen($password) < 6) {
+                        set_flash('error', 'Lengkapi semua field dan pastikan password minimal 6 karakter.');
+                    } else {
+                        db()->beginTransaction();
+                        $stmtUser = db()->prepare('INSERT INTO user (username, email, password, role) VALUES (?, ?, ?, ?)');
+                        $stmtUser->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), 'admin']);
+                        $newUserId = (int) db()->lastInsertId();
 
-                    $stmtAdmin = db()->prepare('INSERT INTO admin (id_user, nama, no_telp, alamat) VALUES (?, ?, ?, ?)');
-                    $stmtAdmin->execute([$newUserId, $nama, $noHp, $alamat]);
-                    db()->commit();
+                        $stmtAdmin = db()->prepare('INSERT INTO admin (id_user, nama, no_telp, alamat) VALUES (?, ?, ?, ?)');
+                        $stmtAdmin->execute([$newUserId, $nama, $noHp, $alamat]);
+                        db()->commit();
 
-                    set_flash('success', 'Akun admin baru berhasil ditambahkan.');
+                        set_flash('success', 'Akun admin baru berhasil ditambahkan.');
+                    }
                 }
             } elseif (isset($_POST['hapus_admin'])) {
                 $hapusUserId = (int) ($_POST['id_user'] ?? 0);
@@ -93,6 +123,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     redirect_self();
 }
+
+$editAdminData = null;
+if (!empty($_GET['edit_admin'])) {
+    $stmtEditAdmin = db()->prepare(
+        "SELECT u.id_user, u.username, u.email, a.nama, a.no_telp, a.alamat
+         FROM user u
+         INNER JOIN admin a ON a.id_user = u.id_user
+         WHERE u.id_user = ? AND u.role = 'admin' LIMIT 1"
+    );
+    $stmtEditAdmin->execute([(int) $_GET['edit_admin']]);
+    $editAdminData = $stmtEditAdmin->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+$baseUrl = strtok($_SERVER['REQUEST_URI'], '?');
 
 $profilAktif = db_fetch_one(
     'SELECT u.id_user, u.username, u.email, a.nama, a.no_telp, a.alamat
@@ -157,7 +201,7 @@ include __DIR__ . '/../includes/topbar.php';
             </div>
 
             <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-                <form action="" method="POST" class="space-y-4">
+                <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-4">
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <!-- Nama Lengkap (Tabel Admin) -->
                         <div class="sm:col-span-2">
@@ -214,7 +258,7 @@ include __DIR__ . '/../includes/topbar.php';
             </div>
 
             <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-                <form action="" method="POST" class="space-y-4">
+                <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-4">
                     <!-- Password Lama -->
                     <div>
                         <label for="password_lama" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
@@ -256,22 +300,29 @@ include __DIR__ . '/../includes/topbar.php';
     <!-- ========================================== -->
     <!-- BAGIAN 3: KELOLA AKUN ADMIN (TAMBAH ADMIN) -->
     <!-- ========================================== -->
-    <div class="m-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <!-- Form Tambah Admin Baru (5 Kolom) -->
+    <div id="section-kelola-admin" class="m-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <!-- Form Tambah / Edit Admin Baru (5 Kolom) -->
         <div class="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3 lg:col-span-5">
             <div class="px-6 py-5">
-                <h3 class="text-base font-medium text-gray-800 dark:text-white/90">Tambah Admin Baru</h3>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Buat akun pengelola tambahan untuk membantu administrasi kos.</p>
+                <h3 class="text-base font-medium text-gray-800 dark:text-white/90">
+                    <?= $editAdminData ? 'Edit Akun Admin' : 'Tambah Admin Baru' ?>
+                </h3>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    <?= $editAdminData ? 'Perbarui data biodata, kontak, atau password pengelola kos.' : 'Buat akun pengelola tambahan untuk membantu administrasi kos.' ?>
+                </p>
             </div>
 
             <div class="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
-                <form action="" method="POST" class="space-y-4">
+                <form action="<?= e($baseUrl) ?>" method="POST" class="space-y-4">
+                    <input type="hidden" name="id_user_edit" value="<?= (int) ($editAdminData['id_user'] ?? 0) ?>">
+
                     <!-- Nama Admin -->
                     <div>
                         <label for="nama_admin_baru" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
                             Nama Lengkap
                         </label>
                         <input type="text" id="nama_admin_baru" name="nama" placeholder="Contoh: Rina Marlina" required
+                            value="<?= e($editAdminData['nama'] ?? '') ?>"
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -282,6 +333,7 @@ include __DIR__ . '/../includes/topbar.php';
                                 Username
                             </label>
                             <input type="text" id="username_admin_baru" name="username" placeholder="rina_admin" required
+                                value="<?= e($editAdminData['username'] ?? '') ?>"
                                 class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                         </div>
 
@@ -290,6 +342,7 @@ include __DIR__ . '/../includes/topbar.php';
                                 No. HP / WhatsApp
                             </label>
                             <input type="text" id="no_hp_admin_baru" name="no_hp" placeholder="0812..." required
+                                value="<?= e($editAdminData['no_telp'] ?? '') ?>"
                                 class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                         </div>
                     </div>
@@ -300,15 +353,18 @@ include __DIR__ . '/../includes/topbar.php';
                             Email
                         </label>
                         <input type="email" id="email_admin_baru" name="email" placeholder="rina@inkost.id" required
+                            value="<?= e($editAdminData['email'] ?? '') ?>"
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
                     <!-- Password -->
                     <div>
                         <label for="password_admin_baru" class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400">
-                            Password
+                            <?= $editAdminData ? 'Password Baru (Opsional)' : 'Password' ?>
                         </label>
-                        <input type="password" id="password_admin_baru" name="password" placeholder="Minimal 6 karakter" required
+                        <input type="password" id="password_admin_baru" name="password"
+                            placeholder="<?= $editAdminData ? 'Kosongkan jika tidak ingin mengubah password' : 'Minimal 6 karakter' ?>"
+                            <?= $editAdminData ? '' : 'required' ?>
                             class="h-11 w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40" />
                     </div>
 
@@ -318,17 +374,24 @@ include __DIR__ . '/../includes/topbar.php';
                             Alamat
                         </label>
                         <textarea id="alamat_admin_baru" name="alamat" rows="2" placeholder="Alamat lengkap admin" required
-                            class="w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40"></textarea>
+                            class="w-full rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-normal text-gray-800 shadow-theme-xs outline-hidden transition-colors placeholder:text-gray-400 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500 dark:focus:border-brand-500/40"><?= e($editAdminData['alamat'] ?? '') ?></textarea>
                     </div>
 
                     <div class="flex items-center justify-end gap-3 pt-2">
-                        <button type="reset"
-                            class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
-                            Reset
-                        </button>
+                        <?php if ($editAdminData): ?>
+                            <a href="<?= e($baseUrl) ?>"
+                                class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Batal
+                            </a>
+                        <?php else: ?>
+                            <button type="reset"
+                                class="rounded-[10px] border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Reset
+                            </button>
+                        <?php endif; ?>
                         <button type="submit" name="tambah_admin"
                             class="rounded-[10px] bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700">
-                            Tambah Admin
+                            <?= $editAdminData ? 'Update Admin' : 'Tambah Admin' ?>
                         </button>
                     </div>
                 </form>
@@ -385,17 +448,23 @@ include __DIR__ . '/../includes/topbar.php';
                                                 <div class="text-xs text-gray-400"><?= e($adm['no_telp']) ?></div>
                                             </td>
                                             <td class="px-5 py-4 text-start text-sm whitespace-nowrap">
-                                                <?php if ((int) $adm['id_user'] === $currentUserId): ?>
-                                                    <span class="text-xs italic text-gray-400 dark:text-gray-500">Sedang Aktif</span>
-                                                <?php else: ?>
-                                                    <form action="" method="POST" onsubmit="return confirm('Hapus akun admin ini?');">
-                                                        <input type="hidden" name="id_user" value="<?= (int) $adm['id_user'] ?>">
-                                                        <button type="submit" name="hapus_admin"
-                                                            class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
-                                                            Hapus
-                                                        </button>
-                                                    </form>
-                                                <?php endif; ?>
+                                                <div class="flex items-center gap-2">
+                                                    <a href="<?= e($baseUrl) ?>?edit_admin=<?= (int) $adm['id_user'] ?>#section-kelola-admin"
+                                                        class="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400">
+                                                        Edit
+                                                    </a>
+                                                    <?php if ((int) $adm['id_user'] === $currentUserId): ?>
+                                                        <span class="text-xs italic text-gray-400 dark:text-gray-500">Sedang Aktif</span>
+                                                    <?php else: ?>
+                                                        <form action="<?= e($baseUrl) ?>" method="POST" onsubmit="return confirm('Hapus akun admin ini?');" class="inline">
+                                                            <input type="hidden" name="id_user" value="<?= (int) $adm['id_user'] ?>">
+                                                            <button type="submit" name="hapus_admin"
+                                                                class="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-500">
+                                                                Hapus
+                                                            </button>
+                                                        </form>
+                                                    <?php endif; ?>
+                                                </div>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
