@@ -134,6 +134,28 @@ $daftarTagihan = db_fetch_all(
      ORDER BY t.id_tagihan DESC'
 );
 
+// === PAGINATION TABEL TAGIHAN ===
+$limit      = 10; // Jumlah tagihan per halaman
+$totalData  = (int) db()->query('SELECT COUNT(*) FROM tagihan')->fetchColumn();
+$totalPages = max(1, (int) ceil($totalData / $limit));
+$page       = isset($_GET['page']) ? max(1, min($totalPages, (int) $_GET['page'])) : 1;
+$offset     = ($page - 1) * $limit;
+
+$stmtTagihan = db()->prepare(
+    'SELECT t.id_tagihan, t.nominal_tagihan, t.total_bayar, t.jatuh_tempo, t.keterangan_tagihan, t.status_tagihan,
+            p.nama AS nama_penyewa, k.no_kamar
+     FROM tagihan t
+     LEFT JOIN sewa s ON s.id_sewa = t.id_sewa
+     LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
+     LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
+     ORDER BY t.id_tagihan DESC
+     LIMIT :limit OFFSET :offset'
+);
+$stmtTagihan->bindValue(':limit', $limit, PDO::PARAM_INT);
+$stmtTagihan->bindValue(':offset', $offset, PDO::PARAM_INT);
+$stmtTagihan->execute();
+$daftarTagihan = $stmtTagihan->fetchAll(PDO::FETCH_ASSOC);
+
 $pageTitle = "Data Tagihan";
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/sidebar.php';
@@ -318,7 +340,7 @@ include __DIR__ . '/../includes/topbar.php';
                                     ?>
                                     <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <?= $i + 1 ?>
+                                            <?= $offset + $i + 1 ?>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
                                             <div class="font-medium text-gray-800 dark:text-white/90"><?= e($t['nama_penyewa'] ?? '-') ?></div>
@@ -373,6 +395,56 @@ include __DIR__ . '/../includes/topbar.php';
                         </tbody>
                     </table>
                 </div>
+                <!-- PAGINATION -->
+                <?php if ($totalData > 0): ?>
+                    <?php
+                    $startItem = $offset + 1;
+                    $endItem   = min($offset + count($daftarTagihan), $totalData);
+                    ?>
+                    <div class="flex flex-col items-center justify-between gap-4 sm:flex-row">
+                        <p class="text-sm text-gray-500 dark:text-gray-400 m-5">
+                            Menampilkan <span class="font-medium text-gray-800 dark:text-white/90"><?= $startItem ?></span> -
+                            <span class="font-medium text-gray-800 dark:text-white/90"><?= $endItem ?></span> dari
+                            <span class="font-medium text-gray-800 dark:text-white/90"><?= $totalData ?></span> data
+                        </p>
+
+                        <div class="flex items-center gap-1.5 m-5">
+                            <!-- Tombol Prev -->
+                            <?php if ($page > 1): ?>
+                                <a href="?page=<?= $page - 1 ?>#tabel-tagihan"
+                                    class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                    Prev
+                                </a>
+                            <?php else: ?>
+                                <span class="cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-600">
+                                    Prev
+                                </span>
+                            <?php endif; ?>
+
+                            <!-- Nomor Halaman -->
+                            <?php for ($pNum = 1; $pNum <= $totalPages; $pNum++): ?>
+                                <a href="?page=<?= $pNum ?>#tabel-tagihan"
+                                    class="rounded-lg px-3 py-1.5 text-sm font-medium transition <?= $pNum === $page
+                                                                                                        ? 'bg-blue-600 text-white'
+                                                                                                        : 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5' ?>">
+                                    <?= $pNum ?>
+                                </a>
+                            <?php endfor; ?>
+
+                            <!-- Tombol Next -->
+                            <?php if ($page < $totalPages): ?>
+                                <a href="?page=<?= $page + 1 ?>#tabel-tagihan"
+                                    class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                    Next
+                                </a>
+                            <?php else: ?>
+                                <span class="cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-600">
+                                    Next
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>

@@ -8,14 +8,22 @@ $active_class   = 'bg-blue-50 font-medium text-blue-600 dark:bg-blue-500/15 dark
 $inactive_class = 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white';
 ?>
 
+<!-- Backdrop untuk menutup sidebar saat klik di luar (layar < lg) -->
+<div
+    id="app-sidebar-backdrop"
+    style="display: none;"
+    class="fixed inset-0 z-40 bg-black/50 transition-opacity lg:hidden"
+    aria-hidden="true"></div>
+
 <!-- ===== Sidebar ===== -->
 <aside
     id="app-sidebar"
-    class="fixed inset-y-0 left-0 z-40 hidden h-screen w-64 shrink-0 flex-col border-r border-gray-200 bg-white px-4 py-5 transition-all duration-200 lg:sticky lg:top-0 lg:flex dark:border-gray-800 dark:bg-black"
+    style="height: 100dvh; max-height: 100dvh;"
+    class="fixed inset-y-0 left-0 z-50 hidden w-64 shrink-0 flex-col overflow-hidden border-r border-gray-200 bg-white px-4 py-5 transition-all duration-200 lg:sticky lg:top-0 lg:flex dark:border-gray-800 dark:bg-black"
     aria-label="sidebar navigation">
 
     <!-- Logo -->
-    <div class="mb-7 flex h-10 items-center justify-between px-2">
+    <div class="mb-7 flex h-10 shrink-0 items-center justify-between px-2">
         <a href="/index.php" class="flex items-center gap-2">
             <span class="text-lg font-bold tracking-tight text-gray-900 dark:text-white">
                 In<span class="text-blue-600">Kost</span>
@@ -27,14 +35,18 @@ $inactive_class = 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover
     </div>
 
     <!-- Menu -->
-    <nav class="flex flex-1 flex-col gap-6 overflow-y-auto" aria-label="sidebar navigation">
+    <nav
+        id="app-sidebar-nav"
+        style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;"
+        class="flex flex-col gap-6 pr-1"
+        aria-label="sidebar navigation">
         <?php if ($role === 'penyewa'): ?>
             <!-- MENU PENYEWA -->
             <div>
                 <p class="mb-2 px-3 text-xs font-semibold text-gray-400 uppercase">MENU PENYEWA</p>
                 <ul class="space-y-1">
                     <li>
-                        <a href="/user/dashboard.php" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm <?= ($current_page == 'index.php') ? $active_class : $inactive_class ?>">
+                        <a href="/user/dashboard.php" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm <?= ($current_page == 'dashboard.php' || $current_page == 'index.php') ? $active_class : $inactive_class ?>">
                             <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <rect x="3" y="3" width="7" height="7" rx="1" />
                                 <rect x="14" y="3" width="7" height="7" rx="1" />
@@ -254,3 +266,79 @@ $inactive_class = 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover
         <?php endif; ?>
     </nav>
 </aside>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const sidebar = document.getElementById('app-sidebar');
+        const backdrop = document.getElementById('app-sidebar-backdrop');
+        if (!sidebar) return;
+
+        // Cari kemungkinan overlay/backdrop bawaan template di luar sidebar
+        const hideOtherBackdrops = () => {
+            document.querySelectorAll('[id*="backdrop"], [id*="overlay"], [class*="backdrop"], [class*="overlay"]').forEach((el) => {
+                if (el !== backdrop && el !== sidebar && !sidebar.contains(el)) {
+                    el.classList.add('hidden');
+                    el.style.display = 'none';
+                }
+            });
+        };
+
+        const closeSidebar = () => {
+            sidebar.classList.add('hidden');
+            sidebar.classList.remove('flex', 'block');
+            sidebar.style.display = '';
+            sidebar.style.flexDirection = '';
+
+            if (backdrop) backdrop.style.display = 'none';
+            hideOtherBackdrops();
+
+            document.documentElement.style.overflow = '';
+            document.body.style.overflow = '';
+        };
+
+        const syncSidebarState = () => {
+            const isMobile = window.innerWidth < 1024;
+            const isVisible = !sidebar.classList.contains('hidden');
+
+            if (isVisible && isMobile) {
+                sidebar.style.display = 'flex';
+                sidebar.style.flexDirection = 'column';
+                // Sembunyikan backdrop bawaan agar tidak dobel gelap/abu-abu
+                hideOtherBackdrops();
+                if (backdrop) backdrop.style.display = 'block';
+                document.documentElement.style.overflow = 'hidden';
+                document.body.style.overflow = 'hidden';
+            } else {
+                sidebar.style.display = '';
+                sidebar.style.flexDirection = '';
+                if (backdrop) backdrop.style.display = 'none';
+                hideOtherBackdrops();
+                document.documentElement.style.overflow = '';
+                document.body.style.overflow = '';
+            }
+        };
+
+        if (backdrop) {
+            backdrop.addEventListener('click', closeSidebar);
+        }
+
+        document.addEventListener('click', (e) => {
+            if (window.innerWidth >= 1024) return;
+            if (sidebar.classList.contains('hidden')) return;
+
+            const clickedInsideSidebar = sidebar.contains(e.target);
+            const clickedToggleBtn = e.target.closest('button, [data-sidebar-toggle], [aria-controls="app-sidebar"]');
+
+            if (!clickedInsideSidebar && !clickedToggleBtn) {
+                closeSidebar();
+            }
+        });
+
+        const observer = new MutationObserver(syncSidebarState);
+        observer.observe(sidebar, {
+            attributes: true,
+            attributeFilter: ['class']
+        });
+        window.addEventListener('resize', syncSidebarState);
+    });
+</script>

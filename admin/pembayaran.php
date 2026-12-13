@@ -63,8 +63,60 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     redirect_self();
 }
 
-$daftarPembayaran = db_fetch_all(
-    'SELECT pb.id_pembayaran, pb.id_tagihan, pb.id_admin, pb.tanggal_bayar, pb.jumlah_bayar, pb.metode_bayar, pb.bukti_bayar,
+// === RINGKASAN GLOBAL (DARI SELURUH DATA PEMBAYARAN) ===
+$ringkasan = db_fetch_one(
+    'SELECT
+        SUM(CASE WHEN id_admin IS NULL THEN 1 ELSE 0 END) AS menunggu,
+        SUM(CASE WHEN id_admin IS NOT NULL THEN 1 ELSE 0 END) AS valid,
+        COALESCE(SUM(CASE WHEN id_admin IS NOT NULL THEN jumlah_bayar ELSE 0 END), 0) AS total_verif
+     FROM pembayaran'
+);
+$jumlahMenunggu  = (int) ($ringkasan['menunggu'] ?? 0);
+$jumlahValid     = (int) ($ringkasan['valid'] ?? 0);
+$totalVerifikasi = (float) ($ringkasan['total_verif'] ?? 0);
+
+// === FILTER & PAGINATION TABEL PEMBAYARAN ===
+$filterStatus = trim($_GET['status'] ?? 'all');
+$keyword      = trim($_GET['q'] ?? '');
+
+$whereClauses = [];
+$params       = [];
+
+if ($filterStatus === 'Menunggu Verifikasi') {
+    $whereClauses[] = 'pb.id_admin IS NULL';
+} elseif ($filterStatus === 'Terverifikasi') {
+    $whereClauses[] = 'pb.id_admin IS NOT NULL';
+}
+
+if ($keyword !== '') {
+    $whereClauses[] = '(p.nama LIKE :kw OR k.no_kamar LIKE :kw OR t.keterangan_tagihan LIKE :kw)';
+    $params[':kw']  = '%' . $keyword . '%';
+}
+
+$whereSql = !empty($whereClauses) ? 'WHERE ' . implode(' AND ', $whereClauses) : '';
+
+$stmtCount = db()->prepare(
+    "SELECT COUNT(*)
+     FROM pembayaran pb
+     LEFT JOIN tagihan t ON t.id_tagihan = pb.id_tagihan
+     LEFT JOIN sewa s ON s.id_sewa = t.id_sewa
+     LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
+     LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
+     $whereSql"
+);
+foreach ($params as $key => $val) {
+    $stmtCount->bindValue($key, $val);
+}
+$stmtCount->execute();
+
+$limit      = 10; // Jumlah data per halaman
+$totalData  = (int) $stmtCount->fetchColumn();
+$totalPages = max(1, (int) ceil($totalData / $limit));
+$page       = isset($_GET['page']) ? max(1, min($totalPages, (int) $_GET['page'])) : 1;
+$offset     = ($page - 1) * $limit;
+
+$stmtPembayaran = db()->prepare(
+    "SELECT pb.id_pembayaran, pb.id_tagihan, pb.id_admin, pb.tanggal_bayar, pb.jumlah_bayar, pb.metode_bayar, pb.bukti_bayar,
             t.keterangan_tagihan, p.nama AS nama_penyewa, k.no_kamar, a.nama AS nama_admin
      FROM pembayaran pb
      LEFT JOIN tagihan t ON t.id_tagihan = pb.id_tagihan
@@ -72,20 +124,17 @@ $daftarPembayaran = db_fetch_all(
      LEFT JOIN penyewa p ON p.id_penyewa = s.id_penyewa
      LEFT JOIN kamar k ON k.id_kamar = s.id_kamar
      LEFT JOIN admin a ON a.id_admin = pb.id_admin
-     ORDER BY pb.tanggal_bayar DESC, pb.id_pembayaran DESC'
+     $whereSql
+     ORDER BY pb.tanggal_bayar DESC, pb.id_pembayaran DESC
+     LIMIT :limit OFFSET :offset"
 );
-
-$jumlahMenunggu  = 0;
-$totalVerifikasi = 0;
-$jumlahValid     = 0;
-foreach ($daftarPembayaran as $pb) {
-    if ($pb['id_admin'] === null) {
-        $jumlahMenunggu++;
-    } else {
-        $jumlahValid++;
-        $totalVerifikasi += (float) $pb['jumlah_bayar'];
-    }
+foreach ($params as $key => $val) {
+    $stmtPembayaran->bindValue($key, $val);
 }
+$stmtPembayaran->bindValue(':limit', $limit, PDO::PARAM_INT);
+$stmtPembayaran->bindValue(':offset', $offset, PDO::PARAM_INT);
+$stmtPembayaran->execute();
+$daftarPembayaran = $stmtPembayaran->fetchAll(PDO::FETCH_ASSOC);
 
 $pageTitle = "Verifikasi & Laporan Pembayaran";
 include __DIR__ . '/../includes/header.php';
@@ -132,7 +181,7 @@ include __DIR__ . '/../includes/topbar.php';
     </div>
 
     <!-- Tabel Verifikasi & Laporan Pembayaran -->
-    <div class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
+    <div id="tabel-pembayaran" class="m-5 rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
         <!-- Header & Filter -->
         <div class="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -141,14 +190,13 @@ include __DIR__ . '/../includes/topbar.php';
             </div>
 
             <!-- Filter Status & Pencarian -->
-            <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <form method="GET" action="#tabel-pembayaran" class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
                 <div class="relative">
-                    <select id="filterStatus"
+                    <select name="status" onchange="this.form.submit()"
                         class="h-10 appearance-none rounded-[10px] border border-gray-300 bg-white px-3.5 pr-9 text-sm text-gray-700 outline-hidden transition focus:border-brand-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
-                        <option value="all">Semua Status</option>
-                        <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-                        <option value="Terverifikasi">Terverifikasi</option>
-                        <option value="Ditolak">Ditolak</option>
+                        <option value="all" <?= $filterStatus === 'all' ? 'selected' : '' ?>>Semua Status</option>
+                        <option value="Menunggu Verifikasi" <?= $filterStatus === 'Menunggu Verifikasi' ? 'selected' : '' ?>>Menunggu Verifikasi</option>
+                        <option value="Terverifikasi" <?= $filterStatus === 'Terverifikasi' ? 'selected' : '' ?>>Terverifikasi</option>
                     </select>
                     <span class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-gray-500 dark:text-gray-400">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -157,9 +205,17 @@ include __DIR__ . '/../includes/topbar.php';
                     </span>
                 </div>
 
-                <input type="text" id="searchPembayaran" placeholder="Cari penyewa / kamar..."
-                    class="h-10 w-full rounded-[10px] border border-gray-300 bg-white px-3.5 text-sm text-gray-800 outline-hidden transition placeholder:text-gray-400 focus:border-brand-300 sm:w-56 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500" />
-            </div>
+                <div class="flex items-center gap-2">
+                    <input type="text" name="q" value="<?= e($keyword) ?>" placeholder="Cari penyewa / kamar..."
+                        class="h-10 w-full rounded-[10px] border border-gray-300 bg-white px-3.5 text-sm text-gray-800 outline-hidden transition placeholder:text-gray-400 focus:border-brand-300 sm:w-56 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-gray-500" />
+                    <?php if ($keyword !== '' || $filterStatus !== 'all'): ?>
+                        <a href="<?= e(strtok($_SERVER['REQUEST_URI'], '?')) ?>#tabel-pembayaran"
+                            class="rounded-[10px] border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                            Reset
+                        </a>
+                    <?php endif; ?>
+                </div>
+            </form>
         </div>
 
         <div class="space-y-6 border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800">
@@ -207,9 +263,9 @@ include __DIR__ . '/../includes/topbar.php';
                                     $infoTagihan = ($pb['no_kamar'] ?? '-') . ' • ' . ($pb['keterangan_tagihan'] ?? '-');
                                     $metodeLabel = strtoupper($pb['metode_bayar']);
                                     ?>
-                                    <tr data-status="<?= e($statusText) ?>" class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
+                                    <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <?= $i + 1 ?>
+                                            <?= $offset + $i + 1 ?>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
                                             <div class="font-medium text-gray-800 dark:text-white/90"><?= e($penyewaNama) ?></div>
@@ -268,7 +324,7 @@ include __DIR__ . '/../includes/topbar.php';
                             <?php else: ?>
                                 <tr>
                                     <td colspan="8" class="px-5 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                                        Belum ada data pembayaran di database.
+                                        Belum ada data pembayaran yang sesuai.
                                     </td>
                                 </tr>
                             <?php endif; ?>
@@ -276,6 +332,61 @@ include __DIR__ . '/../includes/topbar.php';
                     </table>
                 </div>
             </div>
+
+            <!-- PAGINATION -->
+            <?php if ($totalData > 0): ?>
+                <?php
+                $startItem   = $offset + 1;
+                $endItem     = min($offset + count($daftarPembayaran), $totalData);
+                $queryPrefix = http_build_query([
+                    'status' => $filterStatus,
+                    'q'      => $keyword,
+                ]);
+                ?>
+                <div class="flex flex-col items-center justify-between gap-4 sm:flex-row">
+                    <p class="text-sm text-gray-500 dark:text-gray-400">
+                        Menampilkan <span class="font-medium text-gray-800 dark:text-white/90"><?= $startItem ?></span> -
+                        <span class="font-medium text-gray-800 dark:text-white/90"><?= $endItem ?></span> dari
+                        <span class="font-medium text-gray-800 dark:text-white/90"><?= $totalData ?></span> data
+                    </p>
+
+                    <div class="flex items-center gap-1.5">
+                        <!-- Tombol Prev -->
+                        <?php if ($page > 1): ?>
+                            <a href="?<?= e($queryPrefix) ?>&page=<?= $page - 1 ?>#tabel-pembayaran"
+                                class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Prev
+                            </a>
+                        <?php else: ?>
+                            <span class="cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-600">
+                                Prev
+                            </span>
+                        <?php endif; ?>
+
+                        <!-- Nomor Halaman -->
+                        <?php for ($pNum = 1; $pNum <= $totalPages; $pNum++): ?>
+                            <a href="?<?= e($queryPrefix) ?>&page=<?= $pNum ?>#tabel-pembayaran"
+                                class="rounded-lg px-3 py-1.5 text-sm font-medium transition <?= $pNum === $page
+                                    ? 'bg-blue-600 text-white'
+                                    : 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5' ?>">
+                                <?= $pNum ?>
+                            </a>
+                        <?php endfor; ?>
+
+                        <!-- Tombol Next -->
+                        <?php if ($page < $totalPages): ?>
+                            <a href="?<?= e($queryPrefix) ?>&page=<?= $page + 1 ?>#tabel-pembayaran"
+                                class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                Next
+                            </a>
+                        <?php else: ?>
+                            <span class="cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-600">
+                                Next
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -361,29 +472,6 @@ include __DIR__ . '/../includes/topbar.php';
 </main>
 
 <script>
-    // Filter Status & Search Tabel
-    const filterStatus = document.getElementById('filterStatus');
-    const searchPembayaran = document.getElementById('searchPembayaran');
-    const rows = document.querySelectorAll('#tabelPembayaranBody tr[data-status]');
-
-    function filterTabel() {
-        const statusDipilih = filterStatus.value;
-        const keyword = searchPembayaran.value.toLowerCase();
-
-        rows.forEach(row => {
-            const rowStatus = row.getAttribute('data-status');
-            const rowText = row.textContent.toLowerCase();
-
-            const cocokStatus = (statusDipilih === 'all' || rowStatus === statusDipilih);
-            const cocokSearch = rowText.includes(keyword);
-
-            row.style.display = (cocokStatus && cocokSearch) ? '' : 'none';
-        });
-    }
-
-    filterStatus.addEventListener('change', filterTabel);
-    searchPembayaran.addEventListener('keyup', filterTabel);
-
     // Modal Preview Bukti Bayar
     const modalBukti = document.getElementById('modalBukti');
     const modalAksi = document.getElementById('modalAksiVerifikasi');

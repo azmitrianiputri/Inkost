@@ -83,6 +83,26 @@ $daftarPenyewa = db_fetch_all(
 );
 $daftarProvinsi = db_fetch_all('SELECT id, name FROM provinsi ORDER BY name ASC');
 
+// === LOGIKA PAGINATION ===
+$limit      = 10; // Jumlah data per halaman
+$totalData  = (int) db()->query('SELECT COUNT(*) FROM penyewa')->fetchColumn();
+$totalPages = max(1, (int) ceil($totalData / $limit));
+$page       = isset($_GET['page']) ? max(1, min($totalPages, (int) $_GET['page'])) : 1;
+$offset     = ($page - 1) * $limit;
+
+$stmtDaftar = db()->prepare(
+    'SELECT p.id_penyewa, p.id_user, p.nama, p.nik, p.no_telp, p.jenis_kelamin, p.pekerjaan,
+            p.provinsi, p.kota, u.username, u.email
+     FROM penyewa p
+     LEFT JOIN user u ON u.id_user = p.id_user
+     ORDER BY p.id_penyewa DESC
+     LIMIT :limit OFFSET :offset'
+);
+$stmtDaftar->bindValue(':limit', $limit, PDO::PARAM_INT);
+$stmtDaftar->bindValue(':offset', $offset, PDO::PARAM_INT);
+$stmtDaftar->execute();
+$daftarPenyewa = $stmtDaftar->fetchAll(PDO::FETCH_ASSOC);
+
 $pageTitle = "Data Penyewa";
 include __DIR__ . '/../includes/header.php';
 include __DIR__ . '/../includes/sidebar.php';
@@ -293,7 +313,7 @@ include __DIR__ . '/../includes/topbar.php';
                         <thead class="border-b border-gray-100 dark:border-white/5">
                             <tr>
                                 <th class="px-5 py-3 text-start text-xs font-medium whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                    No
+                                    Nomor
                                 </th>
                                 <th class="px-5 py-3 text-start text-xs font-medium whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
                                     Nama & Akun
@@ -323,7 +343,7 @@ include __DIR__ . '/../includes/topbar.php';
                                 <?php foreach ($daftarPenyewa as $i => $p): ?>
                                     <tr class="transition hover:bg-gray-50/50 dark:hover:bg-white/2">
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap text-gray-500 sm:px-6 dark:text-gray-400">
-                                            <?= $i + 1 ?>
+                                            <?= $offset + $i + 1 ?>
                                         </td>
                                         <td class="px-5 py-4 text-start text-sm whitespace-nowrap sm:px-6">
                                             <div class="font-medium text-gray-800 dark:text-white/90"><?= e($p['nama']) ?></div>
@@ -373,6 +393,56 @@ include __DIR__ . '/../includes/topbar.php';
                         </tbody>
                     </table>
                 </div>
+                <!-- PAGINATION -->
+                <?php if ($totalData > 0): ?>
+                    <?php
+                    $startItem = $offset + 1;
+                    $endItem   = min($offset + count($daftarPenyewa), $totalData);
+                    ?>
+                    <div class="flex flex-col items-center justify-between gap-4 sm:flex-row">
+                        <p class="text-sm text-gray-500 dark:text-gray-400 m-5">
+                            Menampilkan <span class="font-medium text-gray-800 dark:text-white/90"><?= $startItem ?></span> -
+                            <span class="font-medium text-gray-800 dark:text-white/90"><?= $endItem ?></span> dari
+                            <span class="font-medium text-gray-800 dark:text-white/90"><?= $totalData ?></span> data
+                        </p>
+
+                        <div class="flex items-center gap-1.5 m-5">
+                            <!-- Tombol Prev -->
+                            <?php if ($page > 1): ?>
+                                <a href="?page=<?= $page - 1 ?>"
+                                    class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                    Prev
+                                </a>
+                            <?php else: ?>
+                                <span class="cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-600">
+                                    Prev
+                                </span>
+                            <?php endif; ?>
+
+                            <!-- Nomor Halaman -->
+                            <?php for ($pNum = 1; $pNum <= $totalPages; $pNum++): ?>
+                                <a href="?page=<?= $pNum ?>"
+                                    class="rounded-lg px-3 py-1.5 text-sm font-medium transition <?= $pNum === $page
+                                                                                                        ? 'bg-blue-600 text-white'
+                                                                                                        : 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5' ?>">
+                                    <?= $pNum ?>
+                                </a>
+                            <?php endfor; ?>
+
+                            <!-- Tombol Next -->
+                            <?php if ($page < $totalPages): ?>
+                                <a href="?page=<?= $page + 1 ?>"
+                                    class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/5">
+                                    Next
+                                </a>
+                            <?php else: ?>
+                                <span class="cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-600">
+                                    Next
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
